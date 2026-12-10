@@ -312,7 +312,7 @@
     const userEl = document.getElementById('settings-user');
     const subEl = document.getElementById('settings-user-sub');
     if (userEl) userEl.textContent = 'Matias';
-    if (subEl) subEl.textContent = 'lathecla2.0@hotmail.com · Cerrar sesión';
+    if (subEl) subEl.textContent = 'Cerrar sesión';
     const profileBox = userEl?.closest('.settings__profile') || userEl?.parentElement?.parentElement;
     if (profileBox) {
       profileBox.style.cursor = 'pointer';
