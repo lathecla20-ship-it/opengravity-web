@@ -58,11 +58,13 @@ function LoginForm() {
 
       <div className="relative w-full max-w-md rounded-2xl border border-violet-500/25 bg-[#0e0f1d]/90 backdrop-blur-xl shadow-2xl shadow-violet-950/40 p-8">
         <div className="flex items-center gap-3 mb-6">
-          <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-violet-500/30">
-            <Sparkles className="h-6 w-6 text-white" />
-          </div>
+          <img
+            src="/assets/icon-512.png"
+            alt="OpenGravity"
+            className="h-11 w-11 rounded-xl shadow-lg shadow-violet-500/30"
+          />
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-white">OpenGravity Web</h1>
+            <h1 className="text-xl font-bold tracking-tight text-white">OpenGravity</h1>
             <p className="text-xs text-violet-300/80">Acceso privado de propietario · 2FA</p>
           </div>
         </div>

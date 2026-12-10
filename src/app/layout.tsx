@@ -2,9 +2,14 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'OpenGravity Web — Multi-Provider AI IDE & Agent Platform',
+  title: 'OpenGravity',
   description:
-    'Plataforma web completa de OpenGravity con soporte multi-proveedor, modelos de IA 100% personalizables, editor de código, vista previa en vivo y seguridad 2FA.',
+    'OpenGravity — IDE con agentes multi-proveedor y modelos personalizables.',
+  icons: {
+    icon: '/assets/icon-512.png',
+    shortcut: '/assets/icon-512.png',
+    apple: '/assets/icon-512.png',
+  },
 };
 
 export default function RootLayout({
