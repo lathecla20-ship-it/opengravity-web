@@ -323,5 +323,60 @@
         (window.top || window).location.href = '/login';
       });
     }
+
+    // Buscador rápido de modelos dentro del popover MODELO
+    const popover = document.getElementById('model-popover');
+    const popoverBody = document.getElementById('model-popover-body');
+    if (popover && popoverBody && !document.getElementById('og-model-search')) {
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,0.08);';
+      const input = document.createElement('input');
+      input.id = 'og-model-search';
+      input.type = 'text';
+      input.placeholder = 'Buscar modelo o proveedor...';
+      input.autocomplete = 'off';
+      input.style.cssText =
+        'width: 100%; box-sizing: border-box; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; padding: 6px 8px; color: #e5e7eb; font-size: 12px; outline: none;';
+      wrap.appendChild(input);
+      popover.insertBefore(wrap, popoverBody);
+
+      const applyFilter = () => {
+        const q = input.value.trim().toLowerCase();
+        const children = Array.from(popoverBody.children);
+        let currentHeader = null;
+        let headerHasVisible = false;
+        const flushHeader = () => {
+          if (currentHeader) currentHeader.style.display = !q || headerHasVisible ? '' : 'none';
+        };
+        for (const el of children) {
+          const isHeader =
+            el.classList.contains('popover__group') ||
+            el.classList.contains('popover__section') ||
+            el.tagName !== 'BUTTON';
+          if (isHeader) {
+            flushHeader();
+            currentHeader = el;
+            headerHasVisible = false;
+          } else {
+            const txt = (el.textContent || '').toLowerCase();
+            const headerTxt = (currentHeader?.textContent || '').toLowerCase();
+            const match = !q || txt.includes(q) || headerTxt.includes(q);
+            el.style.display = match ? '' : 'none';
+            if (match) headerHasVisible = true;
+          }
+        }
+        flushHeader();
+      };
+
+      input.addEventListener('input', applyFilter);
+      input.addEventListener('click', (e) => e.stopPropagation());
+      new MutationObserver(() => {
+        if (!popover.hidden) {
+          input.value = '';
+          applyFilter();
+          setTimeout(() => input.focus(), 20);
+        }
+      }).observe(popover, { attributes: true, attributeFilter: ['hidden'] });
+    }
   });
 })();
