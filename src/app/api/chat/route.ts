@@ -16,37 +16,166 @@ interface ChatRequestBody {
   messages: ChatMessage[];
   temperature?: number;
   maxTokens?: number;
+  poolKeys?: Record<string, string>;
+  poolBaseUrls?: Record<string, string>;
+}
+
+const FREE_POOL_CHAIN: Array<{ id: string; modelMap: Record<string, string> }> = [
+  {
+    id: 'gemini',
+    modelMap: {
+      'auto-free-best': 'gemini-2.5-flash',
+      'auto-free-coding': 'gemini-2.5-pro',
+      'auto-free-fast': 'gemini-2.0-flash',
+    },
+  },
+  {
+    id: 'nvidia-nim',
+    modelMap: {
+      'auto-free-best': 'deepseek-ai/deepseek-r1',
+      'auto-free-coding': 'qwen/qwen2.5-coder-32b-instruct',
+      'auto-free-fast': 'meta/llama-3.3-70b-instruct',
+    },
+  },
+  {
+    id: 'groq',
+    modelMap: {
+      'auto-free-best': 'llama-3.3-70b-versatile',
+      'auto-free-coding': 'qwen-qwq-32b',
+      'auto-free-fast': 'llama-3.1-8b-instant',
+    },
+  },
+  {
+    id: 'openrouter',
+    modelMap: {
+      'auto-free-best': 'meta-llama/llama-3.3-70b-instruct:free',
+      'auto-free-coding': 'qwen/qwen-2.5-coder-32b-instruct:free',
+      'auto-free-fast': 'meta-llama/llama-3.3-70b-instruct:free',
+    },
+  },
+  {
+    id: 'cerebras',
+    modelMap: {
+      'auto-free-best': 'llama-3.3-70b',
+      'auto-free-coding': 'llama-3.3-70b',
+      'auto-free-fast': 'llama3.1-8b',
+    },
+  },
+  {
+    id: 'zai',
+    modelMap: {
+      'auto-free-best': 'glm-4.5',
+      'auto-free-coding': 'glm-4.5',
+      'auto-free-fast': 'glm-4-plus',
+    },
+  },
+  {
+    id: 'cloudflare-ai',
+    modelMap: {
+      'auto-free-best': '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+      'auto-free-coding': '@cf/qwen/qwen2.5-coder-32b-instruct',
+      'auto-free-fast': '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+    },
+  },
+];
+
+async function executeSingleProvider(body: ChatRequestBody): Promise<NextResponse> {
+  const catalog = findCatalogProvider(body.providerId);
+  const kind: ProviderKind = body.kind || catalog?.kind || 'openai';
+  const baseUrl = (body.baseUrl?.trim() || catalog?.baseUrl || '').replace(/\/+$/, '');
+  const apiKey =
+    body.apiKey?.trim() || (catalog?.envKey ? process.env[catalog.envKey]?.trim() || '' : '');
+  const model = body.model?.trim();
+  const temperature = typeof body.temperature === 'number' ? body.temperature : 0.4;
+  const maxTokens = typeof body.maxTokens === 'number' ? body.maxTokens : 4096;
+
+  if (!baseUrl) {
+    return NextResponse.json(
+      { error: 'Configurá la Base URL del proveedor en Ajustes.' },
+      { status: 400 }
+    );
+  }
+  if (!model) {
+    return NextResponse.json({ error: 'Seleccioná o ingresá un modelo.' }, { status: 400 });
+  }
+  if (!apiKey && kind !== 'ollama' && !catalog?.local) {
+    return NextResponse.json(
+      {
+        error: `Falta la API Key para ${catalog?.label || body.providerId}. Cargala en Ajustes → Modelos.`,
+      },
+      { status: 400 }
+    );
+  }
+
+  return runProviderFetch({ ...body, kind, baseUrl, apiKey, model, temperature, maxTokens });
 }
 
 export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as ChatRequestBody;
-    const catalog = findCatalogProvider(body.providerId);
-    const kind: ProviderKind = body.kind || catalog?.kind || 'openai';
-    const baseUrl = (body.baseUrl?.trim() || catalog?.baseUrl || '').replace(/\/+$/, '');
-    const apiKey =
-      body.apiKey?.trim() || (catalog?.envKey ? process.env[catalog.envKey]?.trim() || '' : '');
-    const model = body.model?.trim();
-    const temperature = typeof body.temperature === 'number' ? body.temperature : 0.4;
-    const maxTokens = typeof body.maxTokens === 'number' ? body.maxTokens : 4096;
 
-    if (!baseUrl) {
-      return NextResponse.json(
-        { error: 'Configurá la Base URL del proveedor en Ajustes.' },
-        { status: 400 }
-      );
-    }
-    if (!model) {
-      return NextResponse.json({ error: 'Seleccioná o ingresá un modelo.' }, { status: 400 });
-    }
-    if (!apiKey && kind !== 'ollama' && !catalog?.local) {
+    // --- Free Pool Auto-Fallback Router (Estilo FreeLLMAPI) ---
+    if (body.providerId === 'free-pool') {
+      const errors: string[] = [];
+      for (const candidate of FREE_POOL_CHAIN) {
+        const spec = findCatalogProvider(candidate.id);
+        if (!spec) continue;
+        const key =
+          body.poolKeys?.[candidate.id]?.trim() ||
+          (spec.envKey ? process.env[spec.envKey]?.trim() || '' : '');
+        if (!key) continue;
+        const base = (body.poolBaseUrls?.[candidate.id]?.trim() || spec.baseUrl).replace(/\/+$/, '');
+        if (candidate.id === 'cloudflare-ai' && base.includes('TU_ACCOUNT_ID')) continue;
+
+        const chosenModel =
+          candidate.modelMap[body.model] || candidate.modelMap['auto-free-best'];
+        const res = await executeSingleProvider({
+          ...body,
+          providerId: candidate.id,
+          kind: spec.kind,
+          baseUrl: base,
+          apiKey: key,
+          model: chosenModel,
+        });
+        if (res.ok) {
+          const okData = await res.json();
+          return NextResponse.json({
+            ...okData,
+            routedProvider: candidate.id,
+            routedModel: chosenModel,
+          });
+        }
+        const errData = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        errors.push(`${spec.label}: ${errData.error || res.status}`);
+      }
       return NextResponse.json(
         {
-          error: `Falta la API Key para ${catalog?.label || body.providerId}. Cargala en Ajustes → Proveedores.`,
+          error:
+            errors.length > 0
+              ? `Todos los proveedores gratuitos fallaron (${errors.join(' | ')})`
+              : 'Cargá al menos una clave gratuita (Gemini, NVIDIA NIM, Groq, OpenRouter, Cerebras, Z.ai o Cloudflare) en Ajustes → Modelos.',
         },
         { status: 400 }
       );
     }
+
+    return await executeSingleProvider(body);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Error ejecutando el modelo';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+async function runProviderFetch(body: ChatRequestBody & {
+  kind: ProviderKind;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  temperature: number;
+  maxTokens: number;
+}): Promise<NextResponse> {
+  try {
+    const { kind, baseUrl, apiKey, model, temperature, maxTokens } = body;
 
     const fixedRules = [
       'REGLAS OBLIGATORIAS DEL PROPIETARIO:',

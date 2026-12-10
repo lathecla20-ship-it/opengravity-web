@@ -28,6 +28,42 @@ export interface CustomProviderConfig {
  */
 export const PROVIDER_CATALOG: ProviderSpec[] = [
   {
+    id: 'free-pool',
+    label: 'Free Pool Auto-Fallback (Estilo FreeLLMAPI)',
+    kind: 'openai',
+    baseUrl: 'https://opengravity.local/free-pool',
+    envKey: null,
+    defaultModels: ['auto-free-best', 'auto-free-coding', 'auto-free-fast'],
+    note: 'Combina automáticamente tus claves gratuitas (Gemini, NVIDIA NIM, Groq, OpenRouter, Cerebras, Z.ai, Cloudflare) y rota si alguna llega al límite 429.',
+  },
+  {
+    id: 'nvidia-nim',
+    label: 'NVIDIA NIM (Gratis)',
+    kind: 'openai',
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
+    envKey: 'NVIDIA_API_KEY',
+    defaultModels: [
+      'deepseek-ai/deepseek-r1',
+      'meta/llama-3.3-70b-instruct',
+      'qwen/qwen2.5-coder-32b-instruct',
+      'nvidia/llama-3.1-nemotron-70b-instruct',
+    ],
+    note: 'Capa gratuita de build.nvidia.com sin tarjeta.',
+  },
+  {
+    id: 'cloudflare-ai',
+    label: 'Cloudflare Workers AI (Gratis)',
+    kind: 'openai',
+    baseUrl: 'https://api.cloudflare.com/client/v4/accounts/TU_ACCOUNT_ID/ai/v1',
+    envKey: 'CLOUDFLARE_API_TOKEN',
+    defaultModels: [
+      '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+      '@cf/qwen/qwen2.5-coder-32b-instruct',
+      '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b',
+    ],
+    note: 'Reemplazá TU_ACCOUNT_ID en Base URL y pegá tu API Token de Cloudflare.',
+  },
+  {
     id: 'gemini',
     label: 'Google Gemini',
     kind: 'gemini',

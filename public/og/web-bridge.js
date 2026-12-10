@@ -4,6 +4,9 @@
   const STORAGE_KEY = 'opengravity_web_bridge_v1';
 
   const DEFAULT_CATALOG = [
+    { id: 'free-pool', label: 'Free Pool Auto-Fallback (Estilo FreeLLMAPI)', kind: 'openai', baseUrl: 'https://opengravity.local/free-pool', local: true, models: ['auto-free-best', 'auto-free-coding', 'auto-free-fast'], note: 'Rota automáticamente entre todas tus claves gratuitas (Gemini, NVIDIA NIM, Groq, OpenRouter, Cerebras, Z.ai, Cloudflare).' },
+    { id: 'nvidia-nim', label: 'NVIDIA NIM (Gratis)', kind: 'openai', baseUrl: 'https://integrate.api.nvidia.com/v1', models: ['deepseek-ai/deepseek-r1', 'meta/llama-3.3-70b-instruct', 'qwen/qwen2.5-coder-32b-instruct', 'nvidia/llama-3.1-nemotron-70b-instruct'], note: 'Capa gratuita de build.nvidia.com sin tarjeta.' },
+    { id: 'cloudflare-ai', label: 'Cloudflare Workers AI (Gratis)', kind: 'openai', baseUrl: 'https://api.cloudflare.com/client/v4/accounts/TU_ACCOUNT_ID/ai/v1', custom: true, models: ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/qwen/qwen2.5-coder-32b-instruct', '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b'], note: 'Pegá tu Account ID en la URL y tu API Token de Cloudflare.' },
     { id: 'gemini', label: 'Google Gemini', kind: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', models: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash'], note: 'Modelos Gemini de Google AI Studio.' },
     { id: 'openai', label: 'OpenAI', kind: 'openai', baseUrl: 'https://api.openai.com/v1', models: ['gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'o3-mini'] },
     { id: 'anthropic', label: 'Anthropic', kind: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', models: ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-latest', 'claude-3-5-haiku-latest'] },
@@ -85,17 +88,20 @@
         thinking: /r1|reasoner|o3|2\.5-pro|3-7-sonnet|qwq|thinking/i.test(id),
       }));
       const hasKey = Boolean(apiKeys[p.id]);
+      const freeIds = ['gemini', 'nvidia-nim', 'groq', 'openrouter', 'cerebras', 'zai', 'cloudflare-ai'];
+      const hasAnyFreeKey = freeIds.some((fid) => Boolean(apiKeys[fid]));
+      const isAvailable = p.id === 'free-pool' ? hasAnyFreeKey : hasKey;
       const customBase = customProviders[p.id]?.baseUrl || baseUrls[p.id] || p.baseUrl;
       return {
         ...p,
         baseUrl: customBase,
         envKey: p.local ? null : (p.id.toUpperCase().replace(/-/g, '_') + '_API_KEY'),
-        needsKey: !p.local,
+        needsKey: p.id === 'free-pool' ? false : !p.local,
         hasEnvKey: false,
         models,
-        available: hasKey,
-        configured: hasKey,
-        hasKey,
+        available: isAvailable,
+        configured: isAvailable,
+        hasKey: isAvailable,
       };
     });
   }
@@ -336,6 +342,8 @@
             baseUrl,
             apiKey,
             model: store.model,
+            poolKeys: store.prefs.apiKeys || {},
+            poolBaseUrls: store.prefs.baseUrls || {},
             messages: sess.messages.map((m) => ({ role: m.role, content: m.content })),
           }),
         });
