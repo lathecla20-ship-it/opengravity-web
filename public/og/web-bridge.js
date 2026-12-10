@@ -597,5 +597,65 @@
         }
       }).observe(popover, { attributes: true, attributeFilter: ['hidden'] });
     }
+
+    // Regla fija: reproducción exclusiva de audio (nunca se pisan dos audios)
+    if (!window.__ogExclusiveAudioInstalled) {
+      window.__ogExclusiveAudioInstalled = true;
+      const tabId = 'og_web_' + Math.random().toString(36).slice(2) + '_' + Date.now();
+      let bc = null;
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          bc = new BroadcastChannel('antigravity_audio_exclusive');
+        }
+      } catch {}
+      const pauseAllExcept = (keepEl) => {
+        document.querySelectorAll('audio, video').forEach((el) => {
+          if (el !== keepEl && !el.paused) el.pause();
+        });
+      };
+      const notifyFrames = (win, depth) => {
+        if (!win || depth > 3) return;
+        try {
+          const len = win.length || 0;
+          for (let i = 0; i < len; i++) {
+            try {
+              const child = win[i];
+              if (child && child !== window) {
+                child.postMessage({ type: 'ag_audio_play', id: tabId }, '*');
+                notifyFrames(child, depth + 1);
+              }
+            } catch {}
+          }
+        } catch {}
+      };
+      if (bc) {
+        bc.onmessage = (e) => {
+          if (e.data && e.data.id && e.data.id !== tabId) pauseAllExcept(null);
+        };
+      }
+      window.addEventListener('storage', (e) => {
+        if (e.key === 'ag_active_audio_id' && e.newValue && e.newValue !== tabId) {
+          pauseAllExcept(null);
+        }
+      });
+      window.addEventListener('message', (e) => {
+        if (e.data && e.data.type === 'ag_audio_play' && e.data.id !== tabId) {
+          pauseAllExcept(null);
+        }
+      });
+      document.addEventListener(
+        'play',
+        (ev) => {
+          const target = ev.target;
+          if (!target || (target.tagName !== 'AUDIO' && target.tagName !== 'VIDEO')) return;
+          pauseAllExcept(target);
+          try { if (bc) bc.postMessage({ id: tabId }); } catch {}
+          try { localStorage.setItem('ag_active_audio_id', tabId); } catch {}
+          try { notifyFrames(window.parent, 0); } catch {}
+          try { if (window.top && window.top !== window.parent) notifyFrames(window.top, 0); } catch {}
+        },
+        true
+      );
+    }
   });
 })();
