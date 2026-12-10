@@ -87,6 +87,9 @@
       return {
         ...p,
         baseUrl: customBase,
+        envKey: p.local ? null : (p.id.toUpperCase().replace(/-/g, '_') + '_API_KEY'),
+        needsKey: !p.local,
+        hasEnvKey: false,
         models,
         available: true,
         configured: hasKey || Boolean(p.local),
