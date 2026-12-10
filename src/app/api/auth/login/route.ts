@@ -42,8 +42,11 @@ export async function POST(request: NextRequest) {
   const password = typeof body.password === 'string' ? body.password : '';
   const totp = typeof body.totp === 'string' ? body.totp : '';
 
-  const expectedEmail = (process.env.OWNER_EMAIL ?? '').trim().toLowerCase();
-  const emailOk = !expectedEmail || email === expectedEmail;
+  const allowedEmails = (process.env.OWNER_EMAIL ?? '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  const emailOk = allowedEmails.length === 0 || allowedEmails.includes(email);
 
   const [passwordOk, totpOk] = await Promise.all([
     verifyPassword(password, process.env.OWNER_PASSWORD_HASH ?? ''),

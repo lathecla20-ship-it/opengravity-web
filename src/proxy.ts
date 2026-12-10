@@ -15,6 +15,9 @@ const PUBLIC_PATHS = [
   '/api/webhooks/telegram',
   '/api/webhooks/whatsapp',
   '/desktop/enhancements.js',
+  '/assets/icon-512.png',
+  '/assets/icon.ico',
+  '/assets/logo.svg',
 ];
 
 export async function proxy(request: NextRequest) {
