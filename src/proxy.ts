@@ -14,6 +14,7 @@ const PUBLIC_PATHS = [
   '/api/cron/automations',
   '/api/webhooks/telegram',
   '/api/webhooks/whatsapp',
+  '/desktop/enhancements.js',
 ];
 
 export async function proxy(request: NextRequest) {
