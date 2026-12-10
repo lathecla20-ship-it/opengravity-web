@@ -91,8 +91,8 @@
         needsKey: !p.local,
         hasEnvKey: false,
         models,
-        available: true,
-        configured: hasKey || Boolean(p.local),
+        available: hasKey,
+        configured: hasKey,
         hasKey,
       };
     });
