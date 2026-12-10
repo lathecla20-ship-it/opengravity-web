@@ -760,11 +760,6 @@
           makeRow({ label: 'Nombre', desc: 'El agente lo usa para dirigirse a ti.', control: nameInput }),
           makeRow({ label: 'Email', desc: 'Solo informativo, se guarda en tu equipo.', control: emailInput }),
           makeRow({
-            label: 'Plan',
-            desc: 'Sin plan asociado: usas tus propias claves de API o modelos locales.',
-            control: el('span', 'count-badge', 'Local'),
-          }),
-          makeRow({
             label: 'Google',
             desc: 'Conecta tu cuenta para generar imágenes con Flow.',
             control: makeButton({
