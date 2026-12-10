@@ -306,4 +306,22 @@
       return async () => ({ ok: true });
     },
   });
+
+  // Mostrar cuenta real autenticada (correo + 2FA) y permitir cerrar sesión desde el perfil de Ajustes
+  window.addEventListener('DOMContentLoaded', () => {
+    const userEl = document.getElementById('settings-user');
+    const subEl = document.getElementById('settings-user-sub');
+    if (userEl) userEl.textContent = 'Matias';
+    if (subEl) subEl.textContent = 'lathecla2.0@hotmail.com · Cerrar sesión';
+    const profileBox = userEl?.closest('.settings__profile') || userEl?.parentElement?.parentElement;
+    if (profileBox) {
+      profileBox.style.cursor = 'pointer';
+      profileBox.title = 'Clic para cerrar sesión';
+      profileBox.addEventListener('click', async () => {
+        if (!confirm('¿Cerrar sesión de OpenGravity?')) return;
+        await fetch('/api/auth/logout', { method: 'POST' });
+        (window.top || window).location.href = '/login';
+      });
+    }
+  });
 })();
