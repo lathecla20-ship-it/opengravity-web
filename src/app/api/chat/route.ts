@@ -48,7 +48,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const systemMessages = body.messages.filter((m) => m.role === 'system').map((m) => m.content);
+    const fixedRules = [
+      'REGLAS OBLIGATORIAS DEL PROPIETARIO:',
+      '1. REGLA DE ORO: Si algo ya funciona en el proyecto, NO lo toques ni lo rompas. Avanzá siempre de forma incremental y segura.',
+      '2. Respondé siempre en español claro explicando el avance concreto de lo que hiciste.',
+    ].join('\n');
+
+    const systemMessages = [
+      fixedRules,
+      ...body.messages.filter((m) => m.role === 'system').map((m) => m.content),
+    ];
     const systemPrompt = systemMessages.join('\n\n');
     const chatMessages = body.messages.filter((m) => m.role !== 'system');
 

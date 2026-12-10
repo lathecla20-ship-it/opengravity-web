@@ -6,7 +6,13 @@ import {
   verifySessionToken,
 } from '@/lib/owner-auth';
 
-const PUBLIC_PATHS = ['/login', '/api/auth/login', '/api/auth/logout', '/api/auth/status'];
+const PUBLIC_PATHS = [
+  '/login',
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/auth/status',
+  '/api/cron/automations',
+];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;

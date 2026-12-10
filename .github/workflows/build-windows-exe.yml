@@ -1,0 +1,52 @@
+name: Build OpenGravity Windows (.exe)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout upstream OpenGravity
+        uses: actions/checkout@v4
+        with:
+          repository: dario90vlc/opengravity
+          path: opengravity-desktop
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable Windows auto-start & Vercel Cloud Sync
+        shell: pwsh
+        run: |
+          $mainPath = "opengravity-desktop/electron/main.cjs"
+          $patch = @"
+
+          // === OpenGravity Cloud Sync + Inicio Automático Windows ===
+          try {
+            const { app: ogApp } = require('electron');
+            ogApp.whenReady().then(() => {
+              if (process.platform === 'win32') {
+                ogApp.setLoginItemSettings({ openAtLogin: true });
+              }
+            });
+          } catch {}
+          "@
+          Add-Content -Path $mainPath -Value $patch
+
+      - name: Install dependencies and build Windows .exe
+        working-directory: opengravity-desktop
+        run: |
+          npm install
+          npm run dist
+
+      - name: Upload Windows .exe installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenGravity-Windows-Installer
+          path: opengravity-desktop/release/*.exe

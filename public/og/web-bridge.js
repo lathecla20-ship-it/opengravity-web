@@ -266,6 +266,30 @@
         saveStore();
         emitChat({ type: 'text', text: reply, delta: reply });
         emitChat({ type: 'done', text: reply, usage: data.usage || null });
+
+        // Regla fija #2: generar nota de voz estilo WhatsApp (Google AI Studio TTS)
+        const geminiKey = (store.prefs.apiKeys || {}).gemini || '';
+        fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: reply, apiKey: geminiKey, voice: 'Charon' }),
+        })
+          .then((r) => r.json())
+          .then((ttsData) => {
+            if (!ttsData?.audioDataUrl) return;
+            const thread = document.getElementById('thread-inner');
+            if (!thread) return;
+            const box = document.createElement('div');
+            box.style.cssText =
+              'margin: 8px 0 14px 0; padding: 10px 12px; border-radius: 12px; background: rgba(17,27,33,0.92); border: 1px solid rgba(37,211,102,0.35); display: flex; flex-direction: column; gap: 6px; max-width: 420px;';
+            box.innerHTML =
+              '<div style="font-size:11px;color:#25d366;font-weight:600;">Nota de voz · OpenGravity (Google AI Studio)</div>' +
+              `<audio controls style="width:100%;height:32px;" src="${ttsData.audioDataUrl}"></audio>`;
+            thread.appendChild(box);
+            thread.scrollTop = thread.scrollHeight;
+          })
+          .catch(() => {});
+
         return { ok: true, text: reply };
       } catch (err) {
         const msg = err?.name === 'AbortError' ? 'Cancelado' : (err?.message || 'Error de red');
@@ -290,7 +314,58 @@
     async listDir() { return []; },
     async indexFiles() { return []; },
     async listMcp() { return []; },
-    async listScheduled() { return []; },
+    async listScheduled() {
+      return store.scheduled || [];
+    },
+    async saveScheduled(task) {
+      const list = store.scheduled || [];
+      const item = {
+        id: task?.id || ('task_' + Date.now()),
+        name: task?.name || 'Tarea autónoma',
+        prompt: task?.prompt || '',
+        schedule: task?.schedule || '0 12 * * *',
+        enabled: task?.enabled !== false,
+        lastRunAt: task?.lastRunAt || null,
+        lastResult: task?.lastResult || '',
+      };
+      const idx = list.findIndex((t) => t.id === item.id);
+      if (idx >= 0) list[idx] = item;
+      else list.unshift(item);
+      store.scheduled = list;
+      saveStore();
+      fetch('/api/automations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tasks: list }),
+      }).catch(() => {});
+      return item;
+    },
+    async deleteScheduled(id) {
+      store.scheduled = (store.scheduled || []).filter((t) => t.id !== id);
+      saveStore();
+      fetch('/api/automations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tasks: store.scheduled }),
+      }).catch(() => {});
+      return { ok: true };
+    },
+    async toggleScheduled(id, enabled) {
+      store.scheduled = (store.scheduled || []).map((t) =>
+        t.id === id ? { ...t, enabled: Boolean(enabled) } : t
+      );
+      saveStore();
+      return { ok: true };
+    },
+    async runScheduled(id) {
+      const task = (store.scheduled || []).find((t) => t.id === id);
+      if (!task) return { ok: false };
+      const res = await baseApi.sendPrompt(task.prompt);
+      task.lastRunAt = Date.now();
+      task.lastResult = res?.text || res?.error || '';
+      saveStore();
+      return { ok: true, result: task.lastResult };
+    },
     async updatesState() { return { status: 'idle', version: '0.3.1-web' }; },
     async isMaximized() { return false; },
     async windowInfo() { return { maximized: false, web: true }; },
