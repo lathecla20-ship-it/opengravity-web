@@ -36,6 +36,8 @@
       workspace: null,
       projects: [],
       sessions: [],
+      scheduled: [],
+      googleConnected: false,
       activeSessionId: null,
       prefs: {
         lang: 'es',
@@ -99,9 +101,16 @@
   }
 
   function getActiveSession() {
-    let s = store.sessions.find((x) => x.id === store.activeSessionId);
+    let s = (store.sessions || []).find((x) => x.id === store.activeSessionId);
     if (!s) {
-      s = { id: 'sess_' + Date.now(), title: 'Nueva conversación', updatedAt: Date.now(), messages: [] };
+      s = {
+        id: 'sess_' + Date.now(),
+        title: 'Nueva conversación',
+        project: store.workspace || null,
+        updatedAt: Date.now(),
+        messages: [],
+      };
+      store.sessions = store.sessions || [];
       store.sessions.unshift(s);
       store.activeSessionId = s.id;
       saveStore();
@@ -115,16 +124,20 @@
     async getState() {
       const sess = getActiveSession();
       return {
-        workspace: store.workspace,
+        cwd: store.workspace || null,
+        project: store.workspace || null,
+        workspace: store.workspace || null,
         provider: store.provider,
         providerId: store.provider,
         model: store.model,
         providers: buildProvidersList(),
         sessionId: sess.id,
         messages: sess.messages,
-        projects: store.projects,
+        projects: store.projects || [],
         prefs: store.prefs,
+        userName: store.prefs.userName || 'Matias',
         user: store.prefs.userName || 'Matias',
+        version: '0.3.1-web',
       };
     },
     async refreshTitlebar() { return { ok: true }; },
@@ -174,13 +187,18 @@
       return { provider: store.provider, model: store.model };
     },
     async listProjects() { return store.projects || []; },
-    async selectProject(target) { store.workspace = target; saveStore(); return { ok: true, workspace: target }; },
+    async selectProject(target) {
+      store.workspace = target;
+      saveStore();
+      return { ok: true, project: target, workspace: target };
+    },
     async createProject(target) {
-      const name = target || ('Proyecto ' + (store.projects.length + 1));
+      const name = target || ('Proyecto ' + ((store.projects || []).length + 1));
+      store.projects = store.projects || [];
       if (!store.projects.includes(name)) store.projects.push(name);
       store.workspace = name;
       saveStore();
-      return { ok: true, workspace: name };
+      return { ok: true, project: name, workspace: name };
     },
     async removeProject(target) {
       store.projects = (store.projects || []).filter((p) => p !== target);
@@ -193,36 +211,103 @@
       return (store.sessions || []).map((s) => ({
         id: s.id,
         title: s.title,
+        project: s.project ?? null,
         updatedAt: s.updatedAt,
         count: (s.messages || []).length,
       }));
     },
     async newSession() {
-      const s = { id: 'sess_' + Date.now(), title: 'Nueva conversación', updatedAt: Date.now(), messages: [] };
+      const s = {
+        id: 'sess_' + Date.now(),
+        title: 'Nueva conversación',
+        project: store.workspace || null,
+        updatedAt: Date.now(),
+        messages: [],
+      };
+      store.sessions = store.sessions || [];
       store.sessions.unshift(s);
       store.activeSessionId = s.id;
       saveStore();
-      return { id: s.id, messages: [] };
+      return { ok: true, id: s.id, meta: { id: s.id, title: s.title, cwd: s.project, project: s.project }, messages: [] };
     },
     async loadSession(id) {
-      const s = store.sessions.find((x) => x.id === id);
-      if (s) {
-        store.activeSessionId = s.id;
-        saveStore();
-        return { id: s.id, title: s.title, messages: s.messages || [] };
-      }
-      return { id, messages: [] };
+      const s = (store.sessions || []).find((x) => x.id === id);
+      if (!s) return { ok: false, error: 'Conversación no encontrada.' };
+      store.activeSessionId = s.id;
+      saveStore();
+      return {
+        ok: true,
+        id: s.id,
+        project: s.project ?? null,
+        meta: {
+          id: s.id,
+          title: s.title || 'Conversación',
+          cwd: s.project ?? null,
+          project: s.project ?? null,
+          updatedAt: s.updatedAt,
+        },
+        messages: s.messages || [],
+      };
     },
     async renameSession(id, title) {
-      const s = store.sessions.find((x) => x.id === id);
+      const s = (store.sessions || []).find((x) => x.id === id);
       if (s) { s.title = title; saveStore(); }
       return { ok: true };
     },
+    async exportSession(id) {
+      const s = (store.sessions || []).find((x) => x.id === id) || getActiveSession();
+      const md = [
+        `# ${s.title || 'Conversación OpenGravity'}`,
+        '',
+        ...(s.messages || []).map((m) => `## ${m.role === 'user' ? 'Usuario' : 'Asistente'}\n\n${m.content}\n`),
+      ].join('\n');
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(s.title || 'conversacion').replace(/[^a-z0-9-_]+/gi, '_')}.md`;
+      a.click();
+      URL.revokeObjectURL(url);
+      return { ok: true };
+    },
     async deleteSession(id) {
-      store.sessions = store.sessions.filter((x) => x.id !== id);
+      store.sessions = (store.sessions || []).filter((x) => x.id !== id);
       if (store.activeSessionId === id) store.activeSessionId = store.sessions[0]?.id || null;
       saveStore();
       return { ok: true };
+    },
+    async revertPreview(keepCount) {
+      const sess = getActiveSession();
+      const removed = Math.max(0, (sess.messages || []).length - Number(keepCount || 0));
+      return { ok: true, removedMessages: removed, files: [] };
+    },
+    async revertChat(keepCount) {
+      const sess = getActiveSession();
+      sess.messages = (sess.messages || []).slice(0, Number(keepCount || 0));
+      sess.updatedAt = Date.now();
+      saveStore();
+      return { ok: true, messages: sess.messages };
+    },
+    async askSide(payload) {
+      const text = typeof payload === 'string' ? payload : (payload?.text || payload?.prompt || '');
+      const prov = buildProvidersList().find((p) => p.id === store.provider) || buildProvidersList()[0];
+      const apiKey = (store.prefs.apiKeys || {})[prov.id] || '';
+      const baseUrl = (store.prefs.baseUrls || {})[prov.id] || prov.baseUrl;
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          providerId: prov.id,
+          kind: prov.kind,
+          baseUrl,
+          apiKey,
+          model: store.model,
+          messages: [{ role: 'user', content: text }],
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return { ok: false, error: data.error || 'Error en consulta lateral' };
+      return { ok: true, text: data.content || '' };
     },
     async sendPrompt(payload) {
       const text = typeof payload === 'string' ? payload : (payload?.text || payload?.prompt || '');
@@ -267,28 +352,38 @@
         emitChat({ type: 'text', text: reply, delta: reply });
         emitChat({ type: 'done', text: reply, usage: data.usage || null });
 
-        // Regla fija #2: generar nota de voz estilo WhatsApp (Google AI Studio TTS)
+        // Nota de voz automática estilo WhatsApp (Google AI Studio TTS) con estado visible
         const geminiKey = (store.prefs.apiKeys || {}).gemini || '';
-        fetch('/api/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: reply, apiKey: geminiKey, voice: 'Charon' }),
-        })
-          .then((r) => r.json())
-          .then((ttsData) => {
-            if (!ttsData?.audioDataUrl) return;
-            const thread = document.getElementById('thread-inner');
-            if (!thread) return;
-            const box = document.createElement('div');
-            box.style.cssText =
-              'margin: 8px 0 14px 0; padding: 10px 12px; border-radius: 12px; background: rgba(17,27,33,0.92); border: 1px solid rgba(37,211,102,0.35); display: flex; flex-direction: column; gap: 6px; max-width: 420px;';
-            box.innerHTML =
-              '<div style="font-size:11px;color:#25d366;font-weight:600;">Nota de voz · OpenGravity (Google AI Studio)</div>' +
-              `<audio controls style="width:100%;height:32px;" src="${ttsData.audioDataUrl}"></audio>`;
-            thread.appendChild(box);
-            thread.scrollTop = thread.scrollHeight;
+        const thread = document.getElementById('thread-inner');
+        if (thread) {
+          const box = document.createElement('div');
+          box.style.cssText =
+            'margin: 8px 0 14px 0; padding: 10px 12px; border-radius: 12px; background: rgba(17,27,33,0.92); border: 1px solid rgba(37,211,102,0.35); display: flex; flex-direction: column; gap: 6px; max-width: 420px;';
+          box.innerHTML =
+            '<div style="font-size:11px;color:#25d366;font-weight:600;">Nota de voz · Generando audio con Google AI Studio...</div>';
+          thread.appendChild(box);
+          thread.scrollTop = thread.scrollHeight;
+
+          fetch('/api/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: reply, apiKey: geminiKey, voice: 'Charon' }),
           })
-          .catch(() => {});
+            .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
+            .then(({ ok, d }) => {
+              if (ok && d?.audioDataUrl) {
+                box.innerHTML =
+                  '<div style="font-size:11px;color:#25d366;font-weight:600;">Nota de voz · OpenGravity (Google AI Studio)</div>' +
+                  `<audio controls style="width:100%;height:32px;" src="${d.audioDataUrl}"></audio>`;
+              } else {
+                box.style.borderColor = 'rgba(245,158,11,0.35)';
+                box.innerHTML = `<div style="font-size:11px;color:#fbbf24;">Audio no disponible: ${d?.error || 'Cargá tu API Key de Google Gemini en Ajustes → Modelos.'}</div>`;
+              }
+            })
+            .catch(() => {
+              box.remove();
+            });
+        }
 
         return { ok: true, text: reply };
       } catch (err) {
@@ -309,13 +404,42 @@
     async getProfile() {
       return { name: store.prefs.userName || 'Matias', email: 'lathecla2.0@hotmail.com' };
     },
+    async googleStatus() {
+      return { conectada: Boolean(store.googleConnected || (store.prefs.apiKeys || {}).gemini) };
+    },
+    async googleConnect() {
+      window.open('https://flow.google.com/', '_blank', 'noopener');
+      store.googleConnected = true;
+      saveStore();
+      return { ok: true, conectada: true };
+    },
+    async googleDisconnect() {
+      store.googleConnected = false;
+      saveStore();
+      return { ok: true, conectada: false };
+    },
+    async openBrowser(url) {
+      window.open(url || 'https://flow.google.com/', '_blank', 'noopener');
+      return { ok: true };
+    },
+    async marketplaceList() {
+      try {
+        const res = await fetch('/assets/marketplace.json');
+        if (res.ok) return await res.json();
+      } catch {}
+      return [];
+    },
     async listTools() { return []; },
     async listSkills() { return []; },
     async listDir() { return []; },
     async indexFiles() { return []; },
     async listMcp() { return []; },
     async listScheduled() {
-      return store.scheduled || [];
+      return (store.scheduled || []).map((t) => ({
+        ...t,
+        every: t.every ?? 60,
+        unit: t.unit ?? 'minutes',
+      }));
     },
     async saveScheduled(task) {
       const list = store.scheduled || [];
@@ -323,6 +447,8 @@
         id: task?.id || ('task_' + Date.now()),
         name: task?.name || 'Tarea autónoma',
         prompt: task?.prompt || '',
+        every: Number(task?.every) || 60,
+        unit: task?.unit === 'hours' ? 'hours' : 'minutes',
         schedule: task?.schedule || '0 12 * * *',
         enabled: task?.enabled !== false,
         lastRunAt: task?.lastRunAt || null,
@@ -359,7 +485,7 @@
     },
     async runScheduled(id) {
       const task = (store.scheduled || []).find((t) => t.id === id);
-      if (!task) return { ok: false };
+      if (!task) return { ok: false, error: 'Tarea no encontrada' };
       const res = await baseApi.sendPrompt(task.prompt);
       task.lastRunAt = Date.now();
       task.lastResult = res?.text || res?.error || '';
@@ -378,11 +504,15 @@
       if (typeof prop === 'string' && prop.startsWith('on')) {
         return () => () => {};
       }
-      return async () => ({ ok: true });
+      return async () => ({
+        ok: false,
+        desktopOnly: true,
+        error: 'Esta función requiere OpenGravity Desktop (.exe en Windows).',
+      });
     },
   });
 
-  // Mostrar cuenta real autenticada (correo + 2FA) y permitir cerrar sesión desde el perfil de Ajustes
+  // Cuenta autenticada (solo Cerrar sesión, sin correo) + Buscador rápido de modelos
   window.addEventListener('DOMContentLoaded', () => {
     const userEl = document.getElementById('settings-user');
     const subEl = document.getElementById('settings-user-sub');
@@ -399,7 +529,6 @@
       });
     }
 
-    // Buscador rápido de modelos dentro del popover MODELO
     const popover = document.getElementById('model-popover');
     const popoverBody = document.getElementById('model-popover-body');
     if (popover && popoverBody && !document.getElementById('og-model-search')) {
