@@ -33,7 +33,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  if (isDevBypassEnabled()) {
+  if (isDevBypassEnabled() || process.env.OWNER_AUTH_REQUIRED !== 'true') {
     return NextResponse.next();
   }
 

@@ -545,6 +545,45 @@
     }
 
     const navFooter = document.querySelector('.settings__nav-footer');
+    if (navFooter && !document.getElementById('og-security-btn')) {
+      const secBtn = document.createElement('button');
+      secBtn.id = 'og-security-btn';
+      secBtn.type = 'button';
+      secBtn.className = 'settings__nav-item';
+      secBtn.textContent = '🛡 Seguridad';
+      secBtn.style.cssText = 'color: #34d399; font-weight: 500;';
+      secBtn.addEventListener('click', () => {
+        const body = document.getElementById('settings-body');
+        const title = document.getElementById('settings-title');
+        const sub = document.getElementById('settings-subtitle');
+        if (title) title.textContent = 'Seguridad';
+        if (sub) sub.textContent = 'Control de acceso, contraseña y doble factor (2FA).';
+        if (body) {
+          body.innerHTML = `
+            <div style="display:flex;flex-direction:column;gap:14px;padding:8px 0;">
+              <div style="border:1px solid rgba(255,255,255,0.1);border-radius:12px;padding:14px;background:rgba(255,255,255,0.03);">
+                <div style="font-size:13px;font-weight:600;color:#fff;margin-bottom:4px;">Acceso directo habilitado</div>
+                <div style="font-size:12px;color:#94a3b8;line-height:1.5;">
+                  Quitamos el bloqueo obligatorio de contraseña y 2FA al entrar para que puedas acceder directo sin trabas.
+                </div>
+              </div>
+              <div style="border:1px solid rgba(255,255,255,0.1);border-radius:12px;padding:14px;background:rgba(255,255,255,0.03);display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                <div>
+                  <div style="font-size:13px;font-weight:600;color:#fff;">Configurar Contraseña + 2FA</div>
+                  <div style="font-size:12px;color:#94a3b8;">Abrí la pantalla de acceso cuando quieras activar o probar el doble factor (en Vercel: <code>OWNER_AUTH_REQUIRED=true</code>).</div>
+                </div>
+                <button type="button" id="og-open-login-btn" class="btn" style="white-space:nowrap;">Abrir Login 2FA</button>
+              </div>
+            </div>
+          `;
+          document.getElementById('og-open-login-btn')?.addEventListener('click', () => {
+            (window.top || window).location.href = '/login';
+          });
+        }
+      });
+      navFooter.insertBefore(secBtn, navFooter.firstChild);
+    }
+
     if (navFooter && !document.getElementById('og-dashboard-btn')) {
       const dashBtn = document.createElement('button');
       dashBtn.id = 'og-dashboard-btn';
