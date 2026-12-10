@@ -68,18 +68,25 @@
   function buildProvidersList() {
     const apiKeys = store.prefs.apiKeys || {};
     const baseUrls = store.prefs.baseUrls || {};
+    const customProviders = store.prefs.customProviders || {};
     const customModels = store.prefs.customModels || {};
     const fetchedModels = store.prefs.fetchedModels || {};
     return DEFAULT_CATALOG.map((p) => {
-      const models = Array.from(new Set([
+      const modelIds = Array.from(new Set([
         ...(customModels[p.id] || []),
         ...(fetchedModels[p.id] || []),
         ...(p.models || []),
-      ]));
+      ])).filter(Boolean);
+      const models = modelIds.map((id) => ({
+        id,
+        name: id,
+        thinking: /r1|reasoner|o3|2\.5-pro|3-7-sonnet|qwq|thinking/i.test(id),
+      }));
       const hasKey = Boolean(apiKeys[p.id]);
+      const customBase = customProviders[p.id]?.baseUrl || baseUrls[p.id] || p.baseUrl;
       return {
         ...p,
-        baseUrl: baseUrls[p.id] || p.baseUrl,
+        baseUrl: customBase,
         models,
         available: true,
         configured: hasKey || Boolean(p.local),
@@ -107,6 +114,7 @@
       return {
         workspace: store.workspace,
         provider: store.provider,
+        providerId: store.provider,
         model: store.model,
         providers: buildProvidersList(),
         sessionId: sess.id,
@@ -118,7 +126,38 @@
     },
     async refreshTitlebar() { return { ok: true }; },
     async listProviders() { return buildProvidersList(); },
-    async refreshProviders() { return buildProvidersList(); },
+    async refreshProviders() {
+      const apiKeys = store.prefs.apiKeys || {};
+      const customProviders = store.prefs.customProviders || {};
+      const list = buildProvidersList();
+      await Promise.all(
+        list
+          .filter((p) => apiKeys[p.id])
+          .map(async (p) => {
+            try {
+              const res = await fetch('/api/models', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  providerId: p.id,
+                  kind: p.kind,
+                  baseUrl: customProviders[p.id]?.baseUrl || p.baseUrl,
+                  apiKey: apiKeys[p.id],
+                }),
+              });
+              const data = await res.json();
+              if (res.ok && Array.isArray(data.models) && data.models.length > 0) {
+                store.prefs.fetchedModels = {
+                  ...(store.prefs.fetchedModels || {}),
+                  [p.id]: data.models,
+                };
+              }
+            } catch {}
+          })
+      );
+      saveStore();
+      return buildProvidersList();
+    },
     async getPrefs() { return { ...store.prefs }; },
     async setPrefs(patch) {
       store.prefs = { ...store.prefs, ...(patch || {}) };
