@@ -1,10 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { appendLog, listAgents, saveAgents } from '@/lib/cloud-store';
 import { executeAutonomousAgent } from '@/lib/agent-runner';
+import { ensureEcosystemBootstrapped } from '@/lib/ecosystem-os';
 import type { AutonomousAgent } from '@/lib/ecosystem-types';
 
 export async function GET() {
-  const agents = await listAgents();
+  const { agents } = await ensureEcosystemBootstrapped();
   return NextResponse.json({ agents });
 }
 

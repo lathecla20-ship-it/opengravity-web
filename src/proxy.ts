@@ -12,6 +12,7 @@ const PUBLIC_PATHS = [
   '/api/auth/logout',
   '/api/auth/status',
   '/api/cron/automations',
+  '/api/bridge',
   '/api/webhooks/telegram',
   '/api/webhooks/whatsapp',
   '/desktop/enhancements.js',

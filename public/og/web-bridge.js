@@ -544,6 +544,20 @@
       });
     }
 
+    const navFooter = document.querySelector('.settings__nav-footer');
+    if (navFooter && !document.getElementById('og-dashboard-btn')) {
+      const dashBtn = document.createElement('button');
+      dashBtn.id = 'og-dashboard-btn';
+      dashBtn.type = 'button';
+      dashBtn.className = 'settings__nav-item';
+      dashBtn.textContent = '⌘ Dashboard Ecosystem OS';
+      dashBtn.style.cssText = 'color: #a78bfa; font-weight: 500;';
+      dashBtn.addEventListener('click', () => {
+        (window.top || window).location.href = '/dashboard';
+      });
+      navFooter.insertBefore(dashBtn, navFooter.firstChild);
+    }
+
     const popover = document.getElementById('model-popover');
     const popoverBody = document.getElementById('model-popover-body');
     if (popover && popoverBody && !document.getElementById('og-model-search')) {

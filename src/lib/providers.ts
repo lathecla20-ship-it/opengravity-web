@@ -200,6 +200,23 @@ export const PROVIDER_CATALOG: ProviderSpec[] = [
     defaultModels: ['glm-4.5', 'glm-4-plus'],
   },
   {
+    id: 'minimax',
+    label: 'MiniMax',
+    kind: 'openai',
+    baseUrl: 'https://api.minimax.chat/v1',
+    envKey: 'MINIMAX_API_KEY',
+    defaultModels: ['MiniMax-M1', 'MiniMax-Text-01'],
+  },
+  {
+    id: 'xiaomi-mimo',
+    label: 'Xiaomi MiMo (vía OpenRouter / Compatible)',
+    kind: 'openai',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    envKey: 'OPENROUTER_API_KEY',
+    defaultModels: ['xiaomi/mimo-v2-flash:free'],
+    note: 'Modelo ligero de razonamiento Xiaomi MiMo.',
+  },
+  {
     id: 'opencode-zen',
     label: 'OpenCode Zen',
     kind: 'openai',
