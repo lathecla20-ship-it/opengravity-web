@@ -10,7 +10,7 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
-      - name: Checkout opengravity-web (sync module)
+      - name: Checkout opengravity-web (ecosystem customizations)
         uses: actions/checkout@v4
         with:
           path: web-repo
@@ -26,9 +26,29 @@ jobs:
         with:
           node-version: 22
 
-      - name: Inject Desktop Cloud Sync & Windows Auto-Start
+      - name: Apply Web Customizations, Fixed Owner Rules, Cloud Sync & Auto-Start
         shell: pwsh
         run: |
+          # 1. Sync settings.js (Plan row removed) + renderer-enhancements.js (Model search, mail avatar, Gemini TTS voice notes)
+          Copy-Item "web-repo/public/og/settings.js" "opengravity-desktop/renderer/settings.js" -Force
+          Copy-Item "web-repo/desktop/renderer-enhancements.js" "opengravity-desktop/renderer/renderer-enhancements.js" -Force
+
+          # 2. Inject renderer-enhancements.js into renderer/index.html right before </body>
+          $htmlPath = "opengravity-desktop/renderer/index.html"
+          $html = Get-Content $htmlPath -Raw
+          if ($html -notmatch "renderer-enhancements\.js") {
+            $html = $html -replace "</body>", "    <script src=`"renderer-enhancements.js`"></script>`r`n  </body>"
+            Set-Content -Path $htmlPath -Value $html -NoNewline
+          }
+
+          # 3. Inject permanent owner rules into electron/prompt-extras.cjs
+          $extrasPath = "opengravity-desktop/electron/prompt-extras.cjs"
+          $extras = Get-Content $extrasPath -Raw
+          $ownerRuleLine = "  parts.push('REGLAS PERMANENTES DEL PROPIETARIO: 1) Si algo ya funciona en el proyecto, NO lo toques ni lo rompas; avanza siempre de forma incremental. 2) Explica claramente en español que hiciste, que falta y si hubo errores.');"
+          $extras = $extras -replace "const parts = \[\];", "const parts = [];`r`n$ownerRuleLine"
+          Set-Content -Path $extrasPath -Value $extras -NoNewline
+
+          # 4. Inject Desktop Cloud Sync & Windows Auto-Start into electron/main.cjs
           Copy-Item "web-repo/desktop/cloud-sync.cjs" "opengravity-desktop/electron/cloud-sync.cjs" -Force
           $mainPath = "opengravity-desktop/electron/main.cjs"
           $patch = @"
@@ -53,13 +73,3 @@ jobs:
         with:
           name: OpenGravity-Windows-Installer
           path: opengravity-desktop/release/*.exe
-
-      - name: Publish GitHub Release with direct .exe download
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $tag = "desktop-latest"
-          $exeFiles = Get-ChildItem "opengravity-desktop/release/*.exe"
-          gh release delete $tag --yes 2>$null
-          gh release create $tag $exeFiles.FullName --title "OpenGravity Desktop (Windows .exe)" --notes "Instalador oficial de OpenGravity Desktop con inicio automático en Windows y sincronización Cloud."
