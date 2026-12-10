@@ -10,6 +10,11 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
+      - name: Checkout opengravity-web (sync module)
+        uses: actions/checkout@v4
+        with:
+          path: web-repo
+
       - name: Checkout upstream OpenGravity
         uses: actions/checkout@v4
         with:
@@ -21,21 +26,19 @@ jobs:
         with:
           node-version: 22
 
-      - name: Enable Windows auto-start & Vercel Cloud Sync
+      - name: Inject Desktop Cloud Sync & Windows Auto-Start
         shell: pwsh
         run: |
+          Copy-Item "web-repo/desktop/cloud-sync.cjs" "opengravity-desktop/electron/cloud-sync.cjs" -Force
           $mainPath = "opengravity-desktop/electron/main.cjs"
           $patch = @"
 
-          // === OpenGravity Cloud Sync + Inicio Automático Windows ===
+          // === OpenGravity Ecosystem: Cloud Sync + Auto-Start ===
           try {
             const { app: ogApp } = require('electron');
-            ogApp.whenReady().then(() => {
-              if (process.platform === 'win32') {
-                ogApp.setLoginItemSettings({ openAtLogin: true });
-              }
-            });
-          } catch {}
+            const { initOpenGravityDesktopSync } = require('./cloud-sync.cjs');
+            initOpenGravityDesktopSync(ogApp);
+          } catch (e) { console.error('[og-sync]', e); }
           "@
           Add-Content -Path $mainPath -Value $patch
 
@@ -50,3 +53,13 @@ jobs:
         with:
           name: OpenGravity-Windows-Installer
           path: opengravity-desktop/release/*.exe
+
+      - name: Publish GitHub Release with direct .exe download
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "desktop-latest"
+          $exeFiles = Get-ChildItem "opengravity-desktop/release/*.exe"
+          gh release delete $tag --yes 2>$null
+          gh release create $tag $exeFiles.FullName --title "OpenGravity Desktop (Windows .exe)" --notes "Instalador oficial de OpenGravity Desktop con inicio automático en Windows y sincronización Cloud."

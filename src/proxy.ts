@@ -12,6 +12,8 @@ const PUBLIC_PATHS = [
   '/api/auth/logout',
   '/api/auth/status',
   '/api/cron/automations',
+  '/api/webhooks/telegram',
+  '/api/webhooks/whatsapp',
 ];
 
 export async function proxy(request: NextRequest) {
