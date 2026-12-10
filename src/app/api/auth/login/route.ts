@@ -31,25 +31,29 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: { password?: string; totp?: string };
+  let body: { email?: string; password?: string; totp?: string };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: 'Solicitud inválida' }, { status: 400 });
   }
 
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const password = typeof body.password === 'string' ? body.password : '';
   const totp = typeof body.totp === 'string' ? body.totp : '';
+
+  const expectedEmail = (process.env.OWNER_EMAIL ?? '').trim().toLowerCase();
+  const emailOk = !expectedEmail || email === expectedEmail;
 
   const [passwordOk, totpOk] = await Promise.all([
     verifyPassword(password, process.env.OWNER_PASSWORD_HASH ?? ''),
     verifyTotp(totp, process.env.OWNER_TOTP_SECRET ?? '', 1),
   ]);
 
-  if (!passwordOk || !totpOk) {
+  if (!emailOk || !passwordOk || !totpOk) {
     recordFailedAttempt(ip);
     return NextResponse.json(
-      { error: 'Contraseña maestra o código 2FA incorrecto.' },
+      { error: 'Correo, contraseña o código 2FA incorrecto.' },
       { status: 401 }
     );
   }
