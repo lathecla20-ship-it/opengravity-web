@@ -499,6 +499,42 @@ async function runProviderFetch(body: ChatRequestBody & {
       }
     }
 
+    // --- Herramienta automática 2: lectura en vivo de páginas web / documentación ---
+    const webUrls = Array.from(
+      new Set(
+        Array.from(lastUserMsg.matchAll(/https?:\/\/[^\s<>"')]+/g))
+          .map((m) => m[0].replace(/[.,;!?]+$/, ''))
+          .filter((u) => !u.includes('github.com/') && !u.includes('localhost') && !u.includes('127.0.0.1'))
+      )
+    ).slice(0, 2);
+
+    const webContexts: string[] = [];
+    for (const url of webUrls) {
+      try {
+        const pageRes = await fetch(url, {
+          headers: { 'User-Agent': 'OpenGravity-Agent/1.0' },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (pageRes.ok) {
+          const html = await pageRes.text();
+          const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+          const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : url;
+          const plain = html
+            .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+            .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 1200);
+          if (plain) {
+            webContexts.push(`[WEB INSPECCIONADA EN VIVO: ${url}] Título: ${title} | Contenido: ${plain}`);
+          }
+        }
+      } catch {
+        // Ignorar errores puntuales de red
+      }
+    }
+
     const systemMessages = [
       fixedRules,
       ...(memoryContext ? [memoryContext] : []),
@@ -506,6 +542,12 @@ async function runProviderFetch(body: ChatRequestBody & {
         ? [
             'DATOS REALES OBTENIDOS POR TUS HERRAMIENTAS (NO digas que no tenés acceso a GitHub, ya los leíste):',
             ...repoContexts,
+          ]
+        : []),
+      ...(webContexts.length > 0
+        ? [
+            'CONTENIDO WEB LEÍDO EN VIVO POR TUS HERRAMIENTAS (NO digas que no podés abrir enlaces):',
+            ...webContexts,
           ]
         : []),
       ...body.messages.filter((m) => m.role === 'system').map((m) => m.content),
