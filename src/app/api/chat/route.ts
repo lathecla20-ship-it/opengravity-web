@@ -320,8 +320,52 @@ async function runProviderFetch(body: ChatRequestBody & {
       '3. RESPUESTA Y VOZ: Respondé en español claro. Al final de tu respuesta agregá una línea que empiece exactamente con `RESUMEN_VOZ:` seguida de 2 oraciones cortas, naturales y sin código explicando qué hiciste concretamente (ej: "RESUMEN_VOZ: Jefe, ya armé la estructura y el código principal del proyecto...").',
     ].join('\n');
 
+    // --- Herramienta automática: inspección real de repositorios públicos de GitHub ---
+    const lastUserMsg = [...body.messages].reverse().find((m) => m.role === 'user')?.content || '';
+    const ghMatches = Array.from(
+      new Set(
+        Array.from(lastUserMsg.matchAll(/https?:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/g)).map(
+          (m) => `${m[1]}/${m[2].replace(/\.git$/, '')}`
+        )
+      )
+    ).slice(0, 3);
+
+    const repoContexts: string[] = [];
+    for (const fullName of ghMatches) {
+      try {
+        const [metaRes, treeRes] = await Promise.all([
+          fetch(`https://api.github.com/repos/${fullName}`, {
+            headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'OpenGravity-Agent' },
+            signal: AbortSignal.timeout(5000),
+          }),
+          fetch(`https://api.github.com/repos/${fullName}/contents`, {
+            headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'OpenGravity-Agent' },
+            signal: AbortSignal.timeout(5000),
+          }),
+        ]);
+        if (metaRes.ok) {
+          const meta = await safeJsonParse(metaRes);
+          const files = treeRes.ok ? await safeJsonParse(treeRes) : [];
+          const fileList = Array.isArray(files)
+            ? files.slice(0, 25).map((f: { name?: string }) => f.name).filter(Boolean).join(', ')
+            : '';
+          repoContexts.push(
+            `[REPO INSPECCIONADO EN VIVO: ${fullName}] Descripción: ${meta.description || 'sin descripción'} | Lenguaje: ${meta.language || 'desconocido'} | Rama: ${meta.default_branch || 'main'} | Archivos raíz: ${fileList}`
+          );
+        }
+      } catch {
+        // Ignorar errores puntuales de red
+      }
+    }
+
     const systemMessages = [
       fixedRules,
+      ...(repoContexts.length > 0
+        ? [
+            'DATOS REALES OBTENIDOS POR TUS HERRAMIENTAS (NO digas que no tenés acceso a GitHub, ya los leíste):',
+            ...repoContexts,
+          ]
+        : []),
       ...body.messages.filter((m) => m.role === 'system').map((m) => m.content),
     ];
     const systemPrompt = systemMessages.join('\n\n');

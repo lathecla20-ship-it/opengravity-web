@@ -421,8 +421,13 @@
             .then(({ ok, d }) => {
               if (ok && d?.audioDataUrl) {
                 box.innerHTML =
-                  '<div style="font-size:11px;color:#25d366;font-weight:600;">Nota de voz · OpenGravity (Google AI Studio)</div>' +
+                  '<div style="font-size:11px;color:#25d366;font-weight:600;">Nota de voz · OpenGravity (1.15x)</div>' +
                   `<audio controls style="width:100%;height:32px;" src="${d.audioDataUrl}"></audio>`;
+                const audioEl = box.querySelector('audio');
+                if (audioEl) {
+                  audioEl.defaultPlaybackRate = 1.15;
+                  audioEl.playbackRate = 1.15;
+                }
               } else {
                 box.style.borderColor = 'rgba(245,158,11,0.35)';
                 box.innerHTML = `<div style="font-size:11px;color:#fbbf24;">Audio no disponible: ${d?.error || 'Cargá tu API Key de Google Gemini en Ajustes → Modelos.'}</div>`;

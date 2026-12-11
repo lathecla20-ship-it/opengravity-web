@@ -92,14 +92,20 @@ export async function synthesizeVoiceNote(
   const vozMatch = rawText.match(/RESUMEN_VOZ:\s*([^\n]+(?:\n[^\n]+)?)/i);
   const baseForSpeech = vozMatch ? vozMatch[1] : rawText;
 
-  const cleanSummary = baseForSpeech
+  const rawClean = baseForSpeech
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/RESUMEN_VOZ:\s*/gi, '')
     .replace(/[#*_`>\[\]()]/g, '')
     .replace(/https?:\/\/\S+/g, '')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 420);
+    .trim();
+
+  let cleanSummary = rawClean;
+  if (cleanSummary.length > 650) {
+    const cut = cleanSummary.slice(0, 650);
+    const lastStop = Math.max(cut.lastIndexOf('.'), cut.lastIndexOf('!'), cut.lastIndexOf('?'));
+    cleanSummary = lastStop > 180 ? cut.slice(0, lastStop + 1) : cut.trim() + '.';
+  }
 
   if (!cleanSummary) {
     return { ok: false, error: 'Texto vacío para sintetizar.' };
