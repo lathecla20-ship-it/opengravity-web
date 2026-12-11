@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { getVaultSecrets } from '@/lib/cloud-store';
 import { findCatalogProvider, type ProviderKind } from '@/lib/providers';
 import {
   buildCacheKey,
@@ -34,8 +35,11 @@ async function executeSingleProvider(body: ChatRequestBody): Promise<NextRespons
   const catalog = findCatalogProvider(body.providerId);
   const kind: ProviderKind = body.kind || catalog?.kind || 'openai';
   const baseUrl = (body.baseUrl?.trim() || catalog?.baseUrl || '').replace(/\/+$/, '');
+  const vault = await getVaultSecrets();
   const apiKey =
-    body.apiKey?.trim() || (catalog?.envKey ? process.env[catalog.envKey]?.trim() || '' : '');
+    body.apiKey?.trim() ||
+    vault?.[body.providerId]?.trim() ||
+    (catalog?.envKey ? process.env[catalog.envKey]?.trim() || '' : '');
   const model = body.model?.trim();
   const temperature = typeof body.temperature === 'number' ? body.temperature : 0.4;
   const maxTokens = typeof body.maxTokens === 'number' ? body.maxTokens : 4096;

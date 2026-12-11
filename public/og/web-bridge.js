@@ -63,6 +63,19 @@
     } catch {}
   }
 
+  // Sincronizar claves ya guardadas en el navegador hacia la bóveda del servidor
+  if (store?.prefs?.apiKeys && typeof store.prefs.apiKeys === 'object') {
+    Object.entries(store.prefs.apiKeys).forEach(([providerId, apiKey]) => {
+      if (typeof apiKey === 'string' && apiKey.trim()) {
+        fetch('/api/secrets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ providerId, apiKey: apiKey.trim() }),
+        }).catch(() => {});
+      }
+    });
+  }
+
   const chatListeners = new Set();
   function emitChat(ev) {
     for (const cb of chatListeners) {
@@ -184,6 +197,17 @@
     async setPrefs(patch) {
       store.prefs = { ...store.prefs, ...(patch || {}) };
       saveStore();
+      if (patch && patch.apiKeys && typeof patch.apiKeys === 'object') {
+        Object.entries(patch.apiKeys).forEach(([providerId, apiKey]) => {
+          if (typeof apiKey === 'string') {
+            fetch('/api/secrets', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ providerId, apiKey }),
+            }).catch(() => {});
+          }
+        });
+      }
       return { ...store.prefs };
     },
     async setModel(payload) {

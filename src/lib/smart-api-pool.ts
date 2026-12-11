@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { findCatalogProvider, PROVIDER_CATALOG } from './providers';
-import { storeGet, storeSet } from './cloud-store';
+import { getVaultSecrets, storeGet, storeSet } from './cloud-store';
 
 export type TaskCategory =
   | 'coding'
@@ -245,6 +245,7 @@ export async function getPoolState(poolKeys?: Record<string, string>): Promise<P
     cacheHits: 0,
     providers: {},
   });
+  const vault = await getVaultSecrets();
 
   const now = Date.now();
   let changed = false;
@@ -257,7 +258,9 @@ export async function getPoolState(poolKeys?: Record<string, string>): Promise<P
     const rec = state.providers[id];
     const spec = findCatalogProvider(id);
     const hasKey = Boolean(
-      poolKeys?.[id]?.trim() || (spec?.envKey && process.env[spec.envKey]?.trim())
+      poolKeys?.[id]?.trim() ||
+        vault?.[id]?.trim() ||
+        (spec?.envKey && process.env[spec.envKey]?.trim())
     );
 
     if (!hasKey) {
@@ -297,6 +300,7 @@ export async function selectSmartCandidates(params: {
   poolBaseUrls?: Record<string, string>;
 }): Promise<Array<{ providerId: string; model: string; baseUrl: string; apiKey: string }>> {
   const state = await getPoolState(params.poolKeys);
+  const vault = await getVaultSecrets();
   const candidates: Array<{
     score: number;
     providerId: string;
@@ -313,6 +317,7 @@ export async function selectSmartCandidates(params: {
 
     const apiKey =
       params.poolKeys?.[id]?.trim() ||
+      vault?.[id]?.trim() ||
       (spec.envKey ? process.env[spec.envKey]?.trim() || '' : '');
     if (!apiKey) continue;
 
