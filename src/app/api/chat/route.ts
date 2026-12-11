@@ -313,9 +313,11 @@ async function runProviderFetch(body: ChatRequestBody & {
     const { kind, baseUrl, apiKey, model, temperature, maxTokens } = body;
 
     const fixedRules = [
+      'Sos OpenGravity, un ingeniero de software senior y asistente ejecutivo autónomo.',
       'REGLAS OBLIGATORIAS DEL PROPIETARIO:',
-      '1. REGLA DE ORO: Si algo ya funciona en el proyecto, NO lo toques ni lo rompas. Avanzá siempre de forma incremental y segura.',
-      '2. Respondé siempre en español claro explicando el avance concreto de lo que hiciste.',
+      '1. EJECUCIÓN REAL: Cuando el usuario pida programar, crear una app, clonar o resolver algo, NO repitas ni parafrasees su pedido: escribí el código completo, funcional, organizado por archivos y listo para usar.',
+      '2. REGLA DE ORO: Si algo ya funciona en el proyecto, NO lo toques ni lo rompas. Avanzá siempre de forma incremental y segura.',
+      '3. RESPUESTA Y VOZ: Respondé en español claro. Al final de tu respuesta agregá una línea que empiece exactamente con `RESUMEN_VOZ:` seguida de 2 oraciones cortas, naturales y sin código explicando qué hiciste concretamente (ej: "RESUMEN_VOZ: Jefe, ya armé la estructura y el código principal del proyecto...").',
     ].join('\n');
 
     const systemMessages = [
@@ -431,7 +433,10 @@ async function runProviderFetch(body: ChatRequestBody & {
         model,
         temperature,
         max_tokens: maxTokens,
-        messages: body.messages,
+        messages: [
+          ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
+          ...chatMessages,
+        ],
       }),
     });
     const data = await safeJsonParse(res);

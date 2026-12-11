@@ -89,19 +89,27 @@ export async function synthesizeVoiceNote(
     return { ok: false, error: 'Falta GEMINI_API_KEY (Google AI Studio) para generar la nota de voz.' };
   }
 
-  const cleanSummary = rawText
-    .replace(/```[\s\S]*?```/g, ' código actualizado. ')
-    .replace(/[#*_`>\[\]]/g, '')
+  const vozMatch = rawText.match(/RESUMEN_VOZ:\s*([^\n]+(?:\n[^\n]+)?)/i);
+  const baseForSpeech = vozMatch ? vozMatch[1] : rawText;
+
+  const cleanSummary = baseForSpeech
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/RESUMEN_VOZ:\s*/gi, '')
+    .replace(/[#*_`>\[\]()]/g, '')
+    .replace(/https?:\/\/\S+/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 450);
+    .slice(0, 420);
 
   if (!cleanSummary) {
     return { ok: false, error: 'Texto vacío para sintetizar.' };
   }
 
-  const speechPrompt =
-    `Lee en voz masculina grave de locutor profesional estilo podcast, en español latinoamericano natural, ritmo conversacional y pausas expresivas. Empezá con "Jefe," una sola vez (sin repetirlo en cada oración) y resumí brevemente este reporte como una nota de voz de WhatsApp:\n\n${cleanSummary}`;
+  const spokenText = /^jefe\b/i.test(cleanSummary)
+    ? cleanSummary
+    : `Jefe, ${cleanSummary.charAt(0).toLowerCase()}${cleanSummary.slice(1)}`;
+
+  const speechPrompt = spokenText;
 
   const voiceName = options?.voice || 'Charon';
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`;
