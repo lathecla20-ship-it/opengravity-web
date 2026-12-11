@@ -347,11 +347,12 @@
             messages: sess.messages.map((m) => ({ role: m.role, content: m.content })),
           }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
         if (!res.ok) {
-          emitChat({ type: 'error', error: data.error || 'Error del proveedor' });
+          const errMsg = data.error || `Error del proveedor (HTTP ${res.status})`;
+          emitChat({ type: 'error', message: errMsg, error: errMsg });
           emitChat({ type: 'done' });
-          return { ok: false, error: data.error };
+          return { ok: false, error: errMsg };
         }
         const reply = data.content || '';
         sess.messages.push({ role: 'assistant', content: reply, timestamp: Date.now() });
@@ -396,7 +397,7 @@
         return { ok: true, text: reply };
       } catch (err) {
         const msg = err?.name === 'AbortError' ? 'Cancelado' : (err?.message || 'Error de red');
-        emitChat({ type: 'error', error: msg });
+        emitChat({ type: 'error', message: msg, error: msg });
         emitChat({ type: 'done' });
         return { ok: false, error: msg };
       }

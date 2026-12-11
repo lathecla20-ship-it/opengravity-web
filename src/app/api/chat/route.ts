@@ -161,15 +161,102 @@ export async function POST(request: NextRequest) {
     const singleRes = await executeSingleProvider(body);
     if (singleRes.ok) {
       await recordPoolSuccess({ providerId: body.providerId, latencyMs: Date.now() - t0 });
-    } else {
-      const cloned = singleRes.clone();
-      const errData = await cloned.json().catch(() => ({ error: `HTTP ${singleRes.status}` }));
-      await recordPoolFailure({
-        providerId: body.providerId,
-        httpStatus: singleRes.status,
-        errorMessage: errData.error || `HTTP ${singleRes.status}`,
-      });
+      return singleRes;
     }
+
+    const cloned = singleRes.clone();
+    const errData = await cloned.json().catch(() => ({ error: `HTTP ${singleRes.status}` }));
+    const errMsg = String(errData.error || `HTTP ${singleRes.status}`);
+    await recordPoolFailure({
+      providerId: body.providerId,
+      httpStatus: singleRes.status,
+      errorMessage: errMsg,
+      retryAfterHeader: singleRes.headers.get('retry-after'),
+    });
+
+    const shouldFallback =
+      singleRes.status === 402 ||
+      singleRes.status === 429 ||
+      singleRes.status >= 500 ||
+      /quota|rate.?limit|exhausted|free usage|usage limit|limit reached|subscribe/i.test(errMsg);
+
+    if (shouldFallback) {
+      const category = inferTaskCategory(body.model, body.messages);
+      const cacheKey = buildCacheKey(body.model, body.messages);
+      const cached = getCachedResponse(cacheKey);
+      if (cached) {
+        await incrementPoolCacheHit();
+        return NextResponse.json({
+          content: cached.content,
+          routedProvider: cached.providerId,
+          routedModel: cached.model,
+          fallbackFrom: body.providerId,
+          cached: true,
+        });
+      }
+
+      const candidates = (
+        await selectSmartCandidates({
+          category,
+          poolKeys: body.poolKeys,
+          poolBaseUrls: body.poolBaseUrls,
+        })
+      ).filter((c) => c.providerId !== body.providerId);
+
+      for (const candidate of candidates) {
+        const spec = findCatalogProvider(candidate.providerId);
+        if (!spec) continue;
+        const cStart = Date.now();
+        const fbRes = await executeSingleProvider({
+          ...body,
+          providerId: candidate.providerId,
+          kind: spec.kind,
+          baseUrl: candidate.baseUrl,
+          apiKey: candidate.apiKey,
+          model: candidate.model,
+        });
+        const latencyMs = Date.now() - cStart;
+
+        if (fbRes.ok) {
+          const okData = await fbRes.json();
+          const tokens =
+            okData?.usage?.total_tokens ??
+            okData?.usage?.totalTokenCount ??
+            Math.ceil((String(okData?.content || '').length + 200) / 4);
+
+          await recordPoolSuccess({
+            providerId: candidate.providerId,
+            latencyMs,
+            tokensUsed: tokens,
+            remainingTokensHeader: fbRes.headers.get('x-ratelimit-remaining-tokens'),
+          });
+
+          setCachedResponse(cacheKey, {
+            content: okData.content || '',
+            providerId: candidate.providerId,
+            model: candidate.model,
+          });
+
+          return NextResponse.json({
+            ...okData,
+            routedProvider: candidate.providerId,
+            routedModel: candidate.model,
+            fallbackFrom: body.providerId,
+            taskCategory: category,
+            latencyMs,
+          });
+        }
+
+        const fbErr = await fbRes.json().catch(() => ({ error: `HTTP ${fbRes.status}` }));
+        await recordPoolFailure({
+          providerId: candidate.providerId,
+          httpStatus: fbRes.status,
+          errorMessage: fbErr.error || `HTTP ${fbRes.status}`,
+          retryAfterHeader: fbRes.headers.get('retry-after'),
+        });
+      }
+    }
+
     return singleRes;
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Error ejecutando el modelo';

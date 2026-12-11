@@ -417,9 +417,15 @@ export async function recordPoolFailure(params: {
       ? Number(params.retryAfterHeader)
       : 0;
 
-  if (params.httpStatus === 429 || /quota|rate.?limit|exhausted/i.test(params.errorMessage)) {
-    const waitMs = Math.max(60_000, retrySec * 1000 || 5 * 60_000);
-    rec.status = /quota|insufficient|exceeded/i.test(params.errorMessage) ? 'exhausted' : 'cooldown';
+  if (
+    params.httpStatus === 429 ||
+    params.httpStatus === 402 ||
+    /quota|rate.?limit|exhausted|free usage|usage limit|limit reached/i.test(params.errorMessage)
+  ) {
+    const waitMs = Math.max(60_000, retrySec * 1000 || 10 * 60_000);
+    rec.status = /quota|insufficient|exceeded|free usage|usage limit|limit reached/i.test(params.errorMessage)
+      ? 'exhausted'
+      : 'cooldown';
     rec.resetAt = now + waitMs;
   } else if (params.httpStatus === 401 || params.httpStatus === 403) {
     rec.status = 'circuit_open';
