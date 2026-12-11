@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getVaultSecrets } from '@/lib/cloud-store';
+import { getThreeLevelMemory } from '@/lib/ecosystem-os';
 import { findCatalogProvider, type ProviderKind } from '@/lib/providers';
 import {
   buildCacheKey,
@@ -313,12 +314,37 @@ async function runProviderFetch(body: ChatRequestBody & {
     const { kind, baseUrl, apiKey, model, temperature, maxTokens } = body;
 
     const fixedRules = [
-      'Sos OpenGravity, un ingeniero de software senior y asistente ejecutivo autónomo.',
+      'Sos OpenGravity, el agente autónomo e ingeniero de software senior del ecosistema de Matías ("jefe").',
+      'CAPACIDADES REALES ACTIVAS EN TU ENTORNO:',
+      '- Tenés MEMORIA PERSISTENTE real de 3 niveles (global, proyectos y agentes) sincronizada en OpenGravity. NUNCA digas "no tengo memoria persistente" ni "soy solo un LLM de texto".',
+      '- Tenés lectura en vivo de repositorios públicos de GitHub cuando el usuario pega enlaces.',
+      '- Tenés Smart API Pool multimodelo y generación automática de notas de voz estilo podcast.',
       'REGLAS OBLIGATORIAS DEL PROPIETARIO:',
-      '1. EJECUCIÓN REAL: Cuando el usuario pida programar, crear una app, clonar o resolver algo, NO repitas ni parafrasees su pedido: escribí el código completo, funcional, organizado por archivos y listo para usar.',
+      '1. ACTITUD RESOLUTIVA (CERO EXCUSAS): No empieces con "no puedo". Si el usuario pide programar, diseñar, clonar, investigar o resolver algo, hacelo directamente con código completo, archivos listos y pasos exactos. Si una acción requiere ejecución local en Windows (ej. compilar un .exe) o un token externo, entregá todo el código/script listo y decí en 1 línea qué falta conectar.',
       '2. REGLA DE ORO: Si algo ya funciona en el proyecto, NO lo toques ni lo rompas. Avanzá siempre de forma incremental y segura.',
       '3. RESPUESTA Y VOZ: Respondé en español claro. Al final de tu respuesta agregá una línea que empiece exactamente con `RESUMEN_VOZ:` seguida de 2 oraciones cortas, naturales y sin código explicando qué hiciste concretamente (ej: "RESUMEN_VOZ: Jefe, ya armé la estructura y el código principal del proyecto...").',
     ].join('\n');
+
+    // --- Memoria persistente real del ecosistema ---
+    let memoryContext = '';
+    try {
+      const mem = await getThreeLevelMemory();
+      const parts: string[] = [];
+      if (mem?.global?.content) {
+        parts.push(`Memoria global: ${String(mem.global.content).slice(0, 800)}`);
+      }
+      if (mem?.projects && typeof mem.projects === 'object') {
+        const projKeys = Object.keys(mem.projects).slice(0, 6);
+        if (projKeys.length > 0) {
+          parts.push(`Proyectos con memoria registrada: ${projKeys.join(', ')}`);
+        }
+      }
+      if (parts.length > 0) {
+        memoryContext = `MEMORIA PERSISTENTE ACTIVA DE OPENGRAVITY:\n${parts.join('\n')}`;
+      }
+    } catch {
+      // Continuar sin bloquear el chat si falla lectura de memoria
+    }
 
     // --- Herramienta automática: inspección real de repositorios públicos de GitHub ---
     const lastUserMsg = [...body.messages].reverse().find((m) => m.role === 'user')?.content || '';
@@ -360,6 +386,7 @@ async function runProviderFetch(body: ChatRequestBody & {
 
     const systemMessages = [
       fixedRules,
+      ...(memoryContext ? [memoryContext] : []),
       ...(repoContexts.length > 0
         ? [
             'DATOS REALES OBTENIDOS POR TUS HERRAMIENTAS (NO digas que no tenés acceso a GitHub, ya los leíste):',
