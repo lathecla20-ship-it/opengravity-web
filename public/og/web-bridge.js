@@ -358,6 +358,17 @@
       const baseUrl = (store.prefs.baseUrls || {})[prov.id] || prov.baseUrl;
 
       emitChat({ type: 'turn-start' });
+      emitChat({
+        type: 'reasoning',
+        text: `Procesando tu solicitud con ${prov.label}... Comenzando la tarea.`,
+      });
+      const progressTimer = setTimeout(() => {
+        emitChat({
+          type: 'reasoning_replace',
+          text: `Trabajando en tu pedido con ${prov.label}... Generando respuesta y preparando la nota de voz.`,
+        });
+      }, 2500);
+
       abortCtrl = new AbortController();
       try {
         const res = await fetch('/api/chat', {
@@ -375,6 +386,7 @@
             messages: sess.messages.map((m) => ({ role: m.role, content: m.content })),
           }),
         });
+        clearTimeout(progressTimer);
         const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
         if (!res.ok) {
           const errMsg = data.error || `Error del proveedor (HTTP ${res.status})`;
@@ -423,6 +435,7 @@
 
         return { ok: true, text: reply };
       } catch (err) {
+        clearTimeout(progressTimer);
         const msg = err?.name === 'AbortError' ? 'Cancelado' : (err?.message || 'Error de red');
         emitChat({ type: 'done' });
         return { ok: false, error: msg };
