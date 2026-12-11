@@ -1813,14 +1813,12 @@ button {
  * p-1, rounded-full, bg-card, oculta hasta el hover.
  */
 .msg__hover-bar {
-  position: absolute;
-  bottom: 2px;
-  right: 2px;
   display: flex;
   align-items: center;
-  padding: 4px;
+  gap: 2px;
+  padding: 2px 4px;
   border-radius: 9999px;
-  background-color: var(--bubble-bg);
+  background-color: transparent;
   opacity: 0;
   pointer-events: none;
   user-select: none;

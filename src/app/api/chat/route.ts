@@ -178,7 +178,7 @@ export async function POST(request: NextRequest) {
       singleRes.status === 402 ||
       singleRes.status === 429 ||
       singleRes.status >= 500 ||
-      /quota|rate.?limit|exhausted|free usage|usage limit|limit reached|subscribe/i.test(errMsg);
+      /quota|rate.?limit|exhausted|free usage|usage limit|limit reached|subscribe|overloaded/i.test(errMsg);
 
     if (shouldFallback) {
       const category = inferTaskCategory(body.model, body.messages);

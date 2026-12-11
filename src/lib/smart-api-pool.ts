@@ -420,7 +420,7 @@ export async function recordPoolFailure(params: {
   if (
     params.httpStatus === 429 ||
     params.httpStatus === 402 ||
-    /quota|rate.?limit|exhausted|free usage|usage limit|limit reached/i.test(params.errorMessage)
+    /quota|rate.?limit|exhausted|free usage|usage limit|limit reached|overloaded/i.test(params.errorMessage)
   ) {
     const waitMs = Math.max(60_000, retrySec * 1000 || 10 * 60_000);
     rec.status = /quota|insufficient|exceeded|free usage|usage limit|limit reached/i.test(params.errorMessage)

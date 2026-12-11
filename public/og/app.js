@@ -1164,7 +1164,29 @@ function addUserMessage(text, messageIndex) {
   copyBtn.setAttribute('aria-label', 'Copy');
   copyBtn.innerHTML = window.Icon('copy', 14);
   copyBtn.addEventListener('click', () => {
-    navigator.clipboard.writeText(text).catch(() => {});
+    const done = () => {
+      copyBtn.style.color = 'var(--success, #22c55e)';
+      setTimeout(() => { copyBtn.style.color = ''; }, 1200);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        done();
+      });
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      done();
+    }
   });
 
   const revertBtn = document.createElement('button');
@@ -1187,9 +1209,9 @@ function addUserMessage(text, messageIndex) {
   });
 
   bar.append(time, copyBtn, revertBtn);
-  bubble.append(inner, bar);
+  bubble.append(inner);
 
-  wrap.append(bubble);
+  wrap.append(bubble, bar);
   els.threadInner.append(wrap);
   renderNavigator();
   updateEmptyState();
