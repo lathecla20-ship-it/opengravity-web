@@ -180,12 +180,16 @@
                   apiKey: apiKeys[p.id],
                 }),
               });
-              const data = await res.json();
+              const data = await res.json().catch(() => ({}));
+              store.prefs.keyStatus = store.prefs.keyStatus || {};
               if (res.ok && Array.isArray(data.models) && data.models.length > 0) {
                 store.prefs.fetchedModels = {
                   ...(store.prefs.fetchedModels || {}),
                   [p.id]: data.models,
                 };
+                store.prefs.keyStatus[p.id] = { ok: true };
+              } else if (!res.ok) {
+                store.prefs.keyStatus[p.id] = { ok: false, error: data.error || `HTTP ${res.status}` };
               }
             } catch {}
           })

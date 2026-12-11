@@ -970,10 +970,16 @@
       { id: 'opencode-zen', name: 'OpenCode' },
     ];
     const savedKeys = prefs.apiKeys ?? {};
+    const keyStatus = prefs.keyStatus ?? {};
     const poolSummary = freePoolIds
-      .map((f) => `${savedKeys[f.id] ? '✅' : '⚪'} ${f.name}`)
+      .map((f) => {
+        if (!savedKeys[f.id]) return `⚪ ${f.name}`;
+        const st = keyStatus[f.id];
+        if (st && st.ok === false) return `❌ ${f.name} (clave inválida)`;
+        return `✅ ${f.name}`;
+      })
       .join('  ');
-    const configuredFreeCount = freePoolIds.filter((f) => Boolean(savedKeys[f.id])).length;
+    const configuredFreeCount = freePoolIds.filter((f) => Boolean(savedKeys[f.id]) && keyStatus[f.id]?.ok !== false).length;
 
     const rows = [
       makeRow({
@@ -982,7 +988,7 @@
         control: el(
           'span',
           'count-badge',
-          `${configuredFreeCount}/${freePoolIds.length} activas`,
+          `${configuredFreeCount}/${freePoolIds.length} válidas`,
         ),
       }),
       makeRow({
