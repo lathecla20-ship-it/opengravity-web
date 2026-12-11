@@ -2944,8 +2944,6 @@ function updateEmptyState() {
    */
   if (!hasMessages) {
     if (ui.overviewOpen) toggleOverview(false, 'auto');
-  } else if (!ui.overviewUserClosed && !ui.overviewOpen) {
-    toggleOverview(true, 'auto');
   }
 
   // El estado vacío desaparece en cuanto entra el primer mensaje.
