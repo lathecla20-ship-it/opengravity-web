@@ -1,5 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { findCatalogProvider, type ProviderKind } from '@/lib/providers';
+import {
+  buildCacheKey,
+  getCachedResponse,
+  incrementPoolCacheHit,
+  inferTaskCategory,
+  recordPoolFailure,
+  recordPoolSuccess,
+  selectSmartCandidates,
+  setCachedResponse,
+} from '@/lib/smart-api-pool';
 
 interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -19,65 +29,6 @@ interface ChatRequestBody {
   poolKeys?: Record<string, string>;
   poolBaseUrls?: Record<string, string>;
 }
-
-const FREE_POOL_CHAIN: Array<{ id: string; modelMap: Record<string, string> }> = [
-  {
-    id: 'gemini',
-    modelMap: {
-      'auto-free-best': 'gemini-2.5-flash',
-      'auto-free-coding': 'gemini-2.5-pro',
-      'auto-free-fast': 'gemini-2.0-flash',
-    },
-  },
-  {
-    id: 'nvidia-nim',
-    modelMap: {
-      'auto-free-best': 'deepseek-ai/deepseek-r1',
-      'auto-free-coding': 'qwen/qwen2.5-coder-32b-instruct',
-      'auto-free-fast': 'meta/llama-3.3-70b-instruct',
-    },
-  },
-  {
-    id: 'groq',
-    modelMap: {
-      'auto-free-best': 'llama-3.3-70b-versatile',
-      'auto-free-coding': 'qwen-qwq-32b',
-      'auto-free-fast': 'llama-3.1-8b-instant',
-    },
-  },
-  {
-    id: 'openrouter',
-    modelMap: {
-      'auto-free-best': 'meta-llama/llama-3.3-70b-instruct:free',
-      'auto-free-coding': 'qwen/qwen-2.5-coder-32b-instruct:free',
-      'auto-free-fast': 'meta-llama/llama-3.3-70b-instruct:free',
-    },
-  },
-  {
-    id: 'cerebras',
-    modelMap: {
-      'auto-free-best': 'llama-3.3-70b',
-      'auto-free-coding': 'llama-3.3-70b',
-      'auto-free-fast': 'llama3.1-8b',
-    },
-  },
-  {
-    id: 'zai',
-    modelMap: {
-      'auto-free-best': 'glm-4.5',
-      'auto-free-coding': 'glm-4.5',
-      'auto-free-fast': 'glm-4-plus',
-    },
-  },
-  {
-    id: 'cloudflare-ai',
-    modelMap: {
-      'auto-free-best': '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-      'auto-free-coding': '@cf/qwen/qwen2.5-coder-32b-instruct',
-      'auto-free-fast': '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-    },
-  },
-];
 
 async function executeSingleProvider(body: ChatRequestBody): Promise<NextResponse> {
   const catalog = findCatalogProvider(body.providerId);
@@ -114,52 +65,112 @@ export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as ChatRequestBody;
 
-    // --- Free Pool Auto-Fallback Router (Estilo FreeLLMAPI) ---
+    // --- Smart API Pool Manager (Rotación inteligente + Cuotas + Circuit Breaker + Caché) ---
     if (body.providerId === 'free-pool') {
-      const errors: string[] = [];
-      for (const candidate of FREE_POOL_CHAIN) {
-        const spec = findCatalogProvider(candidate.id);
-        if (!spec) continue;
-        const key =
-          body.poolKeys?.[candidate.id]?.trim() ||
-          (spec.envKey ? process.env[spec.envKey]?.trim() || '' : '');
-        if (!key) continue;
-        const base = (body.poolBaseUrls?.[candidate.id]?.trim() || spec.baseUrl).replace(/\/+$/, '');
-        if (candidate.id === 'cloudflare-ai' && base.includes('TU_ACCOUNT_ID')) continue;
+      const category = inferTaskCategory(body.model, body.messages);
+      const cacheKey = buildCacheKey(body.model, body.messages);
+      const cached = getCachedResponse(cacheKey);
+      if (cached) {
+        await incrementPoolCacheHit();
+        return NextResponse.json({
+          content: cached.content,
+          routedProvider: cached.providerId,
+          routedModel: cached.model,
+          cached: true,
+        });
+      }
 
-        const chosenModel =
-          candidate.modelMap[body.model] || candidate.modelMap['auto-free-best'];
+      const candidates = await selectSmartCandidates({
+        category,
+        poolKeys: body.poolKeys,
+        poolBaseUrls: body.poolBaseUrls,
+      });
+
+      if (candidates.length === 0) {
+        return NextResponse.json(
+          {
+            error:
+              'No hay proveedores gratuitos disponibles ahora (verificá claves en Ajustes → Modelos o esperá el reinicio de cuota en Smart API Pool).',
+          },
+          { status: 400 }
+        );
+      }
+
+      const errors: string[] = [];
+      for (const candidate of candidates) {
+        const spec = findCatalogProvider(candidate.providerId);
+        if (!spec) continue;
+        const t0 = Date.now();
         const res = await executeSingleProvider({
           ...body,
-          providerId: candidate.id,
+          providerId: candidate.providerId,
           kind: spec.kind,
-          baseUrl: base,
-          apiKey: key,
-          model: chosenModel,
+          baseUrl: candidate.baseUrl,
+          apiKey: candidate.apiKey,
+          model: candidate.model,
         });
+        const latencyMs = Date.now() - t0;
+
         if (res.ok) {
           const okData = await res.json();
+          const tokens =
+            okData?.usage?.total_tokens ??
+            okData?.usage?.totalTokenCount ??
+            Math.ceil((String(okData?.content || '').length + 200) / 4);
+
+          await recordPoolSuccess({
+            providerId: candidate.providerId,
+            latencyMs,
+            tokensUsed: tokens,
+            remainingTokensHeader: res.headers.get('x-ratelimit-remaining-tokens'),
+          });
+
+          setCachedResponse(cacheKey, {
+            content: okData.content || '',
+            providerId: candidate.providerId,
+            model: candidate.model,
+          });
+
           return NextResponse.json({
             ...okData,
-            routedProvider: candidate.id,
-            routedModel: chosenModel,
+            routedProvider: candidate.providerId,
+            routedModel: candidate.model,
+            taskCategory: category,
+            latencyMs,
           });
         }
+
         const errData = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        errors.push(`${spec.label}: ${errData.error || res.status}`);
+        const errMsg = errData.error || `HTTP ${res.status}`;
+        await recordPoolFailure({
+          providerId: candidate.providerId,
+          httpStatus: res.status,
+          errorMessage: errMsg,
+          retryAfterHeader: res.headers.get('retry-after'),
+        });
+        errors.push(`${spec.label}: ${errMsg}`);
       }
+
       return NextResponse.json(
-        {
-          error:
-            errors.length > 0
-              ? `Todos los proveedores gratuitos fallaron (${errors.join(' | ')})`
-              : 'Cargá al menos una clave gratuita (Gemini, NVIDIA NIM, Groq, OpenRouter, Cerebras, Z.ai o Cloudflare) en Ajustes → Modelos.',
-        },
-        { status: 400 }
+        { error: `Todos los proveedores del Smart Pool fallaron (${errors.join(' | ')})` },
+        { status: 502 }
       );
     }
 
-    return await executeSingleProvider(body);
+    const t0 = Date.now();
+    const singleRes = await executeSingleProvider(body);
+    if (singleRes.ok) {
+      await recordPoolSuccess({ providerId: body.providerId, latencyMs: Date.now() - t0 });
+    } else {
+      const cloned = singleRes.clone();
+      const errData = await cloned.json().catch(() => ({ error: `HTTP ${singleRes.status}` }));
+      await recordPoolFailure({
+        providerId: body.providerId,
+        httpStatus: singleRes.status,
+        errorMessage: errData.error || `HTTP ${singleRes.status}`,
+      });
+    }
+    return singleRes;
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Error ejecutando el modelo';
     return NextResponse.json({ error: message }, { status: 500 });

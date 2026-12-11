@@ -95,6 +95,37 @@ interface UsageData {
   byProject: Record<string, { calls: number; tokens: number; costUsd: number }>;
 }
 
+interface PoolProviderItem {
+  providerId: string;
+  label: string;
+  models: string[];
+  tokensUsed: number;
+  tokensRemaining: number | null;
+  limitDaily: number | null;
+  limitWeekly: number | null;
+  limitMonthly: number | null;
+  limitSource: 'reported' | 'estimated';
+  resetAt: number | null;
+  requestsCount: number;
+  errorsCount: number;
+  avgLatencyMs: number;
+  lastError: string | null;
+  status: string;
+  priority: number;
+  reservePct: number;
+}
+
+interface PoolSummary {
+  totalCatalog: number;
+  connectedCount: number;
+  availableCount: number;
+  exhaustedOrCooldownCount: number;
+  cacheHits: number;
+  totalTokensUsed: number;
+  totalEstimatedMonthlyTokens: number;
+  providers: PoolProviderItem[];
+}
+
 interface InfraData {
   services: Record<string, { status: string }>;
   recentLogs: Array<{ id: string; timestamp: number; source: string; level: string; message: string }>;
@@ -102,7 +133,7 @@ interface InfraData {
 }
 
 export default function EcosystemDashboardPage() {
-  const [tab, setTab] = useState<'overview' | 'agents' | 'projects' | 'activity' | 'costs'>('overview');
+  const [tab, setTab] = useState<'overview' | 'pool' | 'agents' | 'projects' | 'activity' | 'costs'>('overview');
   const [loading, setLoading] = useState(true);
   const [bridgeSummary, setBridgeSummary] = useState<BridgeSummary | null>(null);
   const [tasks, setTasks] = useState<BridgeTask[]>([]);
@@ -111,6 +142,7 @@ export default function EcosystemDashboardPage() {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [priorityRule, setPriorityRule] = useState<{ canPromoteNext: boolean; rule: string } | null>(null);
   const [infra, setInfra] = useState<InfraData | null>(null);
+  const [pool, setPool] = useState<PoolSummary | null>(null);
 
   // Jarvis command form
   const [objective, setObjective] = useState('');
@@ -122,11 +154,12 @@ export default function EcosystemDashboardPage() {
   const loadAll = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
     try {
-      const [brRes, agRes, prRes, infRes] = await Promise.all([
+      const [brRes, agRes, prRes, infRes, poolRes] = await Promise.all([
         fetch('/api/bridge'),
         fetch('/api/agents'),
         fetch('/api/projects'),
         fetch('/api/infra/status'),
+        fetch('/api/pool'),
       ]);
       if (brRes.ok) {
         const d = await brRes.json();
@@ -145,6 +178,10 @@ export default function EcosystemDashboardPage() {
       }
       if (infRes.ok) {
         setInfra(await infRes.json());
+      }
+      if (poolRes.ok) {
+        const d = await poolRes.json();
+        setPool(d.pool || null);
       }
     } finally {
       setLoading(false);
@@ -216,12 +253,22 @@ export default function EcosystemDashboardPage() {
     await loadAll();
   }
 
+  async function handlePoolReset(providerId: string) {
+    await fetch('/api/pool', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ providerId, action: 'reset' }),
+    });
+    setFeedback(`Circuito y estado de "${providerId}" restablecidos.`);
+    await loadAll();
+  }
+
   const badgeClass = (status: string) => {
-    if (['online', 'active', 'completed', 'configured'].includes(status))
+    if (['online', 'active', 'available', 'completed', 'configured'].includes(status))
       return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
     if (['working', 'running', 'scheduled', 'pending'].includes(status))
       return 'bg-violet-500/15 text-violet-300 border-violet-500/30';
-    if (['awaiting_approval', 'paused', 'waiting', 'queued'].includes(status))
+    if (['awaiting_approval', 'paused', 'waiting', 'queued', 'cooldown', 'unconfigured'].includes(status))
       return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
     return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
   };
@@ -242,6 +289,7 @@ export default function EcosystemDashboardPage() {
 
         {[
           { id: 'overview', label: 'Panel Principal', icon: Radio },
+          { id: 'pool', label: `Smart API Pool (${pool?.availableCount ?? 0}/${pool?.connectedCount ?? 0})`, icon: Cpu },
           { id: 'agents', label: `Agentes (${agents.length})`, icon: Bot },
           { id: 'projects', label: `Proyectos (${projects.length})`, icon: FolderKanban },
           { id: 'activity', label: 'Actividad y Cola', icon: Activity },
@@ -393,6 +441,111 @@ export default function EcosystemDashboardPage() {
                 </button>
               </div>
             </form>
+          </div>
+        )}
+
+        {/* SMART API POOL */}
+        {tab === 'pool' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              <div className="rounded-xl border border-slate-800 bg-[#0e1020] p-3.5">
+                <div className="text-[11px] text-slate-400">Proveedores conectados</div>
+                <div className="text-2xl font-bold text-white mt-1">{pool?.connectedCount ?? 0}</div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0e1020] p-3.5">
+                <div className="text-[11px] text-slate-400">Disponibles</div>
+                <div className="text-2xl font-bold text-emerald-300 mt-1">{pool?.availableCount ?? 0}</div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0e1020] p-3.5">
+                <div className="text-[11px] text-slate-400">Agotados / Cooldown</div>
+                <div className="text-2xl font-bold text-amber-300 mt-1">{pool?.exhaustedOrCooldownCount ?? 0}</div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0e1020] p-3.5">
+                <div className="text-[11px] text-slate-400">Capacidad mensual est.</div>
+                <div className="text-xl font-bold text-violet-300 mt-1">
+                  {((pool?.totalEstimatedMonthlyTokens ?? 0) / 1_000_000).toFixed(1)}M tok
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0e1020] p-3.5">
+                <div className="text-[11px] text-slate-400">Ahorro por caché</div>
+                <div className="text-2xl font-bold text-white mt-1">{pool?.cacheHits ?? 0} hits</div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-[#0e1020] overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-800 text-[11px] text-slate-400">
+                  <tr>
+                    <th className="p-3">Proveedor</th>
+                    <th className="p-3">Estado</th>
+                    <th className="p-3">Tokens usados</th>
+                    <th className="p-3">Límites (D / S / M)</th>
+                    <th className="p-3">Solicitudes / Err</th>
+                    <th className="p-3">Latencia</th>
+                    <th className="p-3">Reinicio / Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {(pool?.providers || []).map((p) => (
+                    <tr key={p.providerId} className="hover:bg-slate-900/40">
+                      <td className="p-3">
+                        <div className="font-semibold text-white">{p.label}</div>
+                        <div className="text-[10px] text-slate-400 font-mono">
+                          P{p.priority} · Reserva {p.reservePct}% · {p.models[0] || '—'}
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <span className={`text-[10px] px-2 py-0.5 rounded-full border ${badgeClass(p.status)}`}>
+                          {p.status}
+                        </span>
+                        {p.lastError && (
+                          <div className="text-[10px] text-rose-300/80 mt-1 max-w-[180px] truncate" title={p.lastError}>
+                            {p.lastError}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-3 font-mono">
+                        <div>{p.tokensUsed.toLocaleString('es-AR')}</div>
+                        {p.tokensRemaining !== null && (
+                          <div className="text-[10px] text-emerald-400">
+                            Rest: {p.tokensRemaining.toLocaleString('es-AR')}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-3 font-mono text-[11px]">
+                        <div>
+                          {((p.limitDaily || 0) / 1000).toFixed(0)}k /{' '}
+                          {((p.limitWeekly || 0) / 1000).toFixed(0)}k /{' '}
+                          {((p.limitMonthly || 0) / 1_000_000).toFixed(1)}M
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          ({p.limitSource === 'reported' ? 'reportado' : 'estimado'})
+                        </div>
+                      </td>
+                      <td className="p-3 font-mono">
+                        {p.requestsCount} / <span className="text-rose-300">{p.errorsCount}</span>
+                      </td>
+                      <td className="p-3 font-mono">{p.avgLatencyMs ? `${p.avgLatencyMs} ms` : '—'}</td>
+                      <td className="p-3">
+                        {p.resetAt && (
+                          <div className="text-[10px] text-amber-300 mb-1">
+                            {new Date(p.resetAt).toLocaleTimeString('es-AR')}
+                          </div>
+                        )}
+                        {['cooldown', 'exhausted', 'circuit_open'].includes(p.status) && (
+                          <button
+                            onClick={() => void handlePoolReset(p.providerId)}
+                            className="px-2 py-1 rounded bg-violet-600/25 border border-violet-500/40 text-[10px] text-violet-200"
+                          >
+                            Reactivar
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
