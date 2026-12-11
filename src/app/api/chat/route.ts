@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getVaultSecrets } from '@/lib/cloud-store';
 import { getThreeLevelMemory, updateThreeLevelMemory } from '@/lib/ecosystem-os';
+import { classifyHybridExecution, enqueueHybridJob, getHybridState } from '@/lib/hybrid-engine';
 import { findCatalogProvider, type ProviderKind } from '@/lib/providers';
 import {
   buildCacheKey,
@@ -164,6 +165,30 @@ async function runAgentPostActions(
       } catch (err) {
         finalContent += `\n\n❌ **Bloque deploy-vercel inválido:** ${err instanceof Error ? err.message : 'JSON inválido'}`;
       }
+    }
+  }
+
+  // 3. Delegación real a Linux Worker si el agente emite ```worker-job ... ```
+  const workerBlock = finalContent.match(/```worker-job\s*([\s\S]*?)```/i);
+  if (workerBlock && workerBlock[1]) {
+    try {
+      const parsed = JSON.parse(workerBlock[1].trim()) as {
+        title?: string;
+        command?: string;
+      };
+      if (parsed.command?.trim()) {
+        const job = await enqueueHybridJob({
+          title: parsed.title || 'Tarea delegada a Linux Worker',
+          prompt: parsed.title || parsed.command,
+          executor: 'linux-worker',
+          command: parsed.command.trim(),
+        });
+        const hState = await getHybridState();
+        const onlineCount = Object.values(hState.workers).filter((w) => w.status === 'online').length;
+        finalContent += `\n\n⚙️ **Hybrid Engine — Trabajo encolado (` + job.id + `):** estado \`${job.status}\` · Workers Linux activos: **${onlineCount}**.`;
+      }
+    } catch {
+      // Ignorar JSON inválido en worker-job
     }
   }
 
@@ -535,8 +560,16 @@ async function runProviderFetch(body: ChatRequestBody & {
       }
     }
 
+    const hybridRoute = classifyHybridExecution(lastUserMsg);
+    const hybridContext =
+      `[HYBRID EXECUTION ENGINE] Ejecutor detectado: ${hybridRoute.executor} | Categoría: ${hybridRoute.category} | Motivo: ${hybridRoute.reason} | Herramientas: ${hybridRoute.suggestedTools.join(', ')}. ` +
+      (hybridRoute.executor === 'linux-worker'
+        ? 'Podés delegar el comando Linux real emitiendo un bloque ```worker-job con {"title":"...","command":"..."}```.'
+        : '');
+
     const systemMessages = [
       fixedRules,
+      hybridContext,
       ...(memoryContext ? [memoryContext] : []),
       ...(repoContexts.length > 0
         ? [
