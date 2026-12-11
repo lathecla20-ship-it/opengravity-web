@@ -1020,29 +1020,114 @@
             ? actual.envKey
             : 'sk-…';
 
+      const keyWrap = el('div');
+      keyWrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;align-items:flex-end;width:100%;max-width:340px;';
+
+      const keyRow = el('div');
+      keyRow.style.cssText = 'display:flex;gap:6px;align-items:center;width:100%;';
+
+      const keyInput = makeInput({
+        value: saved,
+        placeholder,
+        type: 'password',
+        onCommit: (value) => {
+          const all = { ...(prefs.apiKeys ?? {}) };
+          if (value.length > 0) all[actual.id] = value;
+          else delete all[actual.id];
+          void setPref('apiKeys', all);
+        },
+      });
+      keyInput.style.flex = '1';
+
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.textContent = 'Guardar y probar';
+      saveBtn.style.cssText =
+        'padding:6px 12px;border-radius:8px;border:1px solid rgba(99,102,241,0.5);background:#4f46e5;color:#fff;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;flex-shrink:0;';
+
+      const currentSt = (prefs.keyStatus ?? {})[actual.id];
+      const statusMsg = el('div');
+      statusMsg.style.cssText = 'font-size:11px;text-align:right;width:100%;';
+      if (!saved) {
+        statusMsg.style.color = 'var(--muted-foreground)';
+        statusMsg.textContent = 'Pegá tu clave y tocá «Guardar y probar».';
+      } else if (currentSt && currentSt.ok === false) {
+        statusMsg.style.color = '#f87171';
+        statusMsg.textContent = `❌ Guardada, pero rechazada: ${currentSt.error || 'clave inválida'}`;
+      } else {
+        statusMsg.style.color = '#4ade80';
+        statusMsg.textContent = '✅ Clave guardada y lista.';
+      }
+
+      saveBtn.addEventListener('click', async () => {
+        const val = keyInput.value.trim();
+        const all = { ...(prefs.apiKeys ?? {}) };
+        if (val.length > 0) all[actual.id] = val;
+        else delete all[actual.id];
+
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Guardando...';
+        statusMsg.style.color = 'var(--muted-foreground)';
+        statusMsg.textContent = 'Guardando y verificando con el proveedor...';
+
+        await setPref('apiKeys', all);
+
+        if (!val) {
+          const stMap = { ...(prefs.keyStatus ?? {}) };
+          delete stMap[actual.id];
+          await setPref('keyStatus', stMap);
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Guardar y probar';
+          statusMsg.textContent = 'Clave eliminada.';
+          void bridge.reloadProviders();
+          return;
+        }
+
+        try {
+          const res = await fetch('/api/models', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              providerId: actual.id,
+              kind: actual.kind,
+              baseUrl: actual.baseUrl,
+              apiKey: val,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          const stMap = { ...(prefs.keyStatus ?? {}) };
+          if (res.ok && Array.isArray(data.models) && data.models.length > 0) {
+            stMap[actual.id] = { ok: true };
+            await setPref('keyStatus', stMap);
+            statusMsg.style.color = '#4ade80';
+            statusMsg.textContent = `✅ Guardada y verificada (${data.models.length} modelos disponibles)`;
+          } else {
+            const errText = data.error || `HTTP ${res.status}`;
+            stMap[actual.id] = { ok: false, error: errText };
+            await setPref('keyStatus', stMap);
+            statusMsg.style.color = '#f87171';
+            statusMsg.textContent = `❌ Guardada, pero rechazada: ${errText}`;
+          }
+        } catch (err) {
+          statusMsg.style.color = '#fbbf24';
+          statusMsg.textContent = `⚠️ Guardada, no se pudo probar: ${err?.message || 'error de red'}`;
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Guardar y probar';
+          void bridge.reloadProviders();
+        }
+      });
+
+      keyRow.append(keyInput, saveBtn);
+      keyWrap.append(keyRow, statusMsg);
+
       rows.push(
         makeRow({
           label: 'Clave de API',
           desc: saved
-            ? 'Guardada en este equipo (settings.json).'
-            : actual.selfHosted
-              ? 'Opcional. Solo si activaste «Require Authentication» en el servidor local.'
-              : actual.hasEnvKey
-                ? `Usando la variable de entorno ${actual.envKey}.`
-                : actual.hasKey
-                  ? 'Usando una clave guardada compartida con el otro proveedor de OpenCode.'
-                  : 'Pega tu clave. Se guarda en settings.json de tu equipo.',
-          control: makeInput({
-            value: saved,
-            placeholder,
-            type: 'password',
-            onCommit: (value) => {
-              const all = { ...(prefs.apiKeys ?? {}) };
-              if (value.length > 0) all[actual.id] = value;
-              else delete all[actual.id];
-              void setPref('apiKeys', all).then(() => bridge.reloadProviders());
-            },
-          }),
+            ? 'Guardada en tu navegador y sincronizada.'
+            : 'Pegá tu clave y tocá «Guardar y probar» para confirmar.',
+          control: keyWrap,
         }),
       );
     }
