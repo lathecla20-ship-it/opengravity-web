@@ -31,15 +31,39 @@ interface ChatRequestBody {
   poolBaseUrls?: Record<string, string>;
 }
 
+function cleanApiKey(raw?: string): string {
+  let k = (raw || '').trim();
+  if (/^[A-Z0-9_]+=/.test(k)) {
+    k = k.slice(k.indexOf('=') + 1).trim();
+  }
+  k = k.replace(/^["']|["']$/g, '').trim();
+  if (/^bearer\s+/i.test(k)) {
+    k = k.replace(/^bearer\s+/i, '').trim();
+  }
+  return k;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function safeJsonParse(res: Response): Promise<any> {
+  const raw = await res.text();
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return { error: { message: raw.slice(0, 240) }, message: raw.slice(0, 240) };
+  }
+}
+
 async function executeSingleProvider(body: ChatRequestBody): Promise<NextResponse> {
   const catalog = findCatalogProvider(body.providerId);
   const kind: ProviderKind = body.kind || catalog?.kind || 'openai';
   const baseUrl = (body.baseUrl?.trim() || catalog?.baseUrl || '').replace(/\/+$/, '');
   const vault = await getVaultSecrets();
-  const apiKey =
-    body.apiKey?.trim() ||
-    vault?.[body.providerId]?.trim() ||
-    (catalog?.envKey ? process.env[catalog.envKey]?.trim() || '' : '');
+  const apiKey = cleanApiKey(
+    body.apiKey ||
+      vault?.[body.providerId] ||
+      (catalog?.envKey ? process.env[catalog.envKey] : '')
+  );
   const model = body.model?.trim();
   const temperature = typeof body.temperature === 'number' ? body.temperature : 0.4;
   const maxTokens = typeof body.maxTokens === 'number' ? body.maxTokens : 4096;
@@ -324,7 +348,7 @@ async function runProviderFetch(body: ChatRequestBody & {
         headers: { 'Content-Type': 'application/json', ...(body.extraHeaders || {}) },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await safeJsonParse(res);
       if (!res.ok) {
         return NextResponse.json(
           { error: data?.error?.message || `Gemini HTTP ${res.status}` },
@@ -356,7 +380,7 @@ async function runProviderFetch(body: ChatRequestBody & {
           messages: chatMessages.map((m) => ({ role: m.role, content: m.content })),
         }),
       });
-      const data = await res.json();
+      const data = await safeJsonParse(res);
       if (!res.ok) {
         return NextResponse.json(
           { error: data?.error?.message || `Anthropic HTTP ${res.status}` },
@@ -383,7 +407,7 @@ async function runProviderFetch(body: ChatRequestBody & {
           messages: body.messages,
         }),
       });
-      const data = await res.json();
+      const data = await safeJsonParse(res);
       if (!res.ok) {
         return NextResponse.json(
           { error: data?.error || `Ollama HTTP ${res.status}` },
@@ -410,7 +434,7 @@ async function runProviderFetch(body: ChatRequestBody & {
         messages: body.messages,
       }),
     });
-    const data = await res.json();
+    const data = await safeJsonParse(res);
     if (!res.ok) {
       return NextResponse.json(
         { error: data?.error?.message || data?.message || `Provider HTTP ${res.status}` },
