@@ -255,6 +255,15 @@ export async function POST(request: NextRequest) {
           retryAfterHeader: fbRes.headers.get('retry-after'),
         });
       }
+
+      if (candidates.length === 0) {
+        return NextResponse.json(
+          {
+            error: `${errMsg} — No hay otro proveedor con API Key cargada para hacer fallback automático. Agregá al menos una clave adicional (Gemini, Groq, OpenRouter o NVIDIA NIM) en Ajustes → Modelos.`,
+          },
+          { status: singleRes.status }
+        );
+      }
     }
 
     return singleRes;

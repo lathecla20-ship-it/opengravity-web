@@ -350,7 +350,6 @@
         const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
         if (!res.ok) {
           const errMsg = data.error || `Error del proveedor (HTTP ${res.status})`;
-          emitChat({ type: 'error', message: errMsg, error: errMsg });
           emitChat({ type: 'done' });
           return { ok: false, error: errMsg };
         }
@@ -397,7 +396,6 @@
         return { ok: true, text: reply };
       } catch (err) {
         const msg = err?.name === 'AbortError' ? 'Cancelado' : (err?.message || 'Error de red');
-        emitChat({ type: 'error', message: msg, error: msg });
         emitChat({ type: 'done' });
         return { ok: false, error: msg };
       }
