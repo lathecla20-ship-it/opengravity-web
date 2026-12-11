@@ -365,7 +365,15 @@
     input.value = value ?? '';
     input.spellcheck = false;
 
-    const commit = () => onCommit(input.value.trim());
+    let debounceTimer = null;
+    const commit = () => {
+      if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+      onCommit(input.value.trim());
+    };
+    input.addEventListener('input', () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(commit, 400);
+    });
     input.addEventListener('change', commit);
     input.addEventListener('blur', commit);
     input.addEventListener('keydown', (event) => {
@@ -953,7 +961,30 @@
       onChange: (id) => bridge.onSelectModel(state.providerId, id || null),
     });
 
+    const freePoolIds = [
+      { id: 'gemini', name: 'Gemini' },
+      { id: 'groq', name: 'Groq' },
+      { id: 'openrouter', name: 'OpenRouter' },
+      { id: 'nvidia-nim', name: 'NVIDIA' },
+      { id: 'cerebras', name: 'Cerebras' },
+      { id: 'opencode-zen', name: 'OpenCode' },
+    ];
+    const savedKeys = prefs.apiKeys ?? {};
+    const poolSummary = freePoolIds
+      .map((f) => `${savedKeys[f.id] ? '✅' : '⚪'} ${f.name}`)
+      .join('  ');
+    const configuredFreeCount = freePoolIds.filter((f) => Boolean(savedKeys[f.id])).length;
+
     const rows = [
+      makeRow({
+        label: 'Smart Pool Gratuito',
+        desc: poolSummary,
+        control: el(
+          'span',
+          'count-badge',
+          `${configuredFreeCount}/${freePoolIds.length} activas`,
+        ),
+      }),
       makeRow({
         label: 'Proveedor',
         desc: `${providers.filter((entry) => entry.available).length} de ${providers.length} disponibles.`,
