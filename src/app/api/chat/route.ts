@@ -1,6 +1,7 @@
+import crypto from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getVaultSecrets } from '@/lib/cloud-store';
-import { getThreeLevelMemory } from '@/lib/ecosystem-os';
+import { getThreeLevelMemory, updateThreeLevelMemory } from '@/lib/ecosystem-os';
 import { findCatalogProvider, type ProviderKind } from '@/lib/providers';
 import {
   buildCacheKey,
@@ -53,6 +54,120 @@ async function safeJsonParse(res: Response): Promise<any> {
   } catch {
     return { error: { message: raw.slice(0, 240) }, message: raw.slice(0, 240) };
   }
+}
+
+async function deployFilesToVercel(params: {
+  name: string;
+  files: Array<{ file: string; data: string }>;
+  token: string;
+}): Promise<{ ok: boolean; url?: string; error?: string }> {
+  try {
+    const projectName = params.name
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 48) || `og-app-${Date.now()}`;
+
+    const uploaded: Array<{ file: string; sha: string; size: number }> = [];
+    for (const f of params.files.slice(0, 30)) {
+      const buf = Buffer.from(String(f.data || ''), 'utf8');
+      const sha = crypto.createHash('sha1').update(buf).digest('hex');
+      const upRes = await fetch('https://api.vercel.com/v2/files', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${params.token}`,
+          'Content-Type': 'application/octet-stream',
+          'x-vercel-digest': sha,
+          'Content-Length': String(buf.length),
+        },
+        body: buf,
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!upRes.ok && upRes.status !== 409) {
+        const err = await safeJsonParse(upRes);
+        return { ok: false, error: err?.error?.message || `Vercel file upload HTTP ${upRes.status}` };
+      }
+      uploaded.push({ file: f.file.replace(/^\/+/, ''), sha, size: buf.length });
+    }
+
+    const depRes = await fetch('https://api.vercel.com/v13/deployments', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: projectName,
+        target: 'production',
+        files: uploaded,
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    const depData = await safeJsonParse(depRes);
+    if (!depRes.ok || !depData?.url) {
+      return { ok: false, error: depData?.error?.message || `Vercel deploy HTTP ${depRes.status}` };
+    }
+    return { ok: true, url: `https://${depData.url}` };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Error desplegando en Vercel' };
+  }
+}
+
+async function runAgentPostActions(
+  content: string,
+  vercelToken: string
+): Promise<string> {
+  let finalContent = content;
+
+  // 1. Persistencia real de memoria si el agente emite MEMORIA_GUARDAR:
+  const memMatch = finalContent.match(/MEMORIA_GUARDAR:\s*([^\n]+)/i);
+  if (memMatch && memMatch[1]?.trim()) {
+    try {
+      const current = await getThreeLevelMemory();
+      const prev = current?.global?.content ? `${current.global.content}\n` : '';
+      await updateThreeLevelMemory({
+        level: 'global',
+        content: `${prev}- ${memMatch[1].trim()}`.slice(-4000),
+        actor: 'opengravity-agent',
+        decisionSummary: memMatch[1].trim().slice(0, 120),
+      });
+    } catch {
+      // No interrumpir respuesta si falla escritura
+    }
+  }
+
+  // 2. Despliegue real en Vercel si el agente emite ```deploy-vercel ... ```
+  const deployBlock = finalContent.match(/```deploy-vercel\s*([\s\S]*?)```/i);
+  if (deployBlock && deployBlock[1]) {
+    if (!vercelToken) {
+      finalContent +=
+        '\n\n> ⚠️ **Despliegue en Vercel pendiente**: cargá tu **Vercel Token** en **Ajustes → Modelos → Vercel** para que OpenGravity pueda subir y publicar automáticamente este proyecto.';
+    } else {
+      try {
+        const parsed = JSON.parse(deployBlock[1].trim()) as {
+          name?: string;
+          files?: Array<{ file: string; data: string }>;
+        };
+        if (Array.isArray(parsed.files) && parsed.files.length > 0) {
+          const result = await deployFilesToVercel({
+            name: parsed.name || `opengravity-app-${Date.now()}`,
+            files: parsed.files,
+            token: vercelToken,
+          });
+          if (result.ok && result.url) {
+            finalContent += `\n\n🚀 **Desplegado en vivo en Vercel:** ${result.url}`;
+          } else {
+            finalContent += `\n\n❌ **Error al desplegar en Vercel:** ${result.error}`;
+          }
+        }
+      } catch (err) {
+        finalContent += `\n\n❌ **Bloque deploy-vercel inválido:** ${err instanceof Error ? err.message : 'JSON inválido'}`;
+      }
+    }
+  }
+
+  return finalContent;
 }
 
 async function executeSingleProvider(body: ChatRequestBody): Promise<NextResponse> {
@@ -314,15 +429,15 @@ async function runProviderFetch(body: ChatRequestBody & {
     const { kind, baseUrl, apiKey, model, temperature, maxTokens } = body;
 
     const fixedRules = [
-      'Sos OpenGravity, el agente autónomo e ingeniero de software senior del ecosistema de Matías ("jefe").',
-      'CAPACIDADES REALES ACTIVAS EN TU ENTORNO:',
-      '- Tenés MEMORIA PERSISTENTE real de 3 niveles (global, proyectos y agentes) sincronizada en OpenGravity. NUNCA digas "no tengo memoria persistente" ni "soy solo un LLM de texto".',
-      '- Tenés lectura en vivo de repositorios públicos de GitHub cuando el usuario pega enlaces.',
-      '- Tenés Smart API Pool multimodelo y generación automática de notas de voz estilo podcast.',
+      'Sos OpenGravity, el agente autónomo e ingeniero de software senior del ecosistema de Matías ("jefe"), con capacidades equivalentes a Antigravity.',
+      'HERRAMIENTAS REALES ACTIVAS QUE PODÉS EJECUTAR EN ESTA RESPUESTA:',
+      '- MEMORIA PERSISTENTE: ya tenés memoria persistente de 3 niveles. Para guardar un dato o decisión nueva para futuras conversaciones, agregá una línea: `MEMORIA_GUARDAR: <dato concreto>`.',
+      '- DESPLIEGUE REAL EN VERCEL: cuando el usuario te pida crear y desplegar una web/app en Vercel, generá un bloque ```deploy-vercel con JSON válido: {"name":"nombre-proyecto","files":[{"file":"index.html","data":"<!DOCTYPE html>..."}]} y el sistema lo sube y publica automáticamente en producción devolviendo el enlace real.',
+      '- LECTURA DE GITHUB: cuando el usuario pega enlaces públicos de GitHub, ya los inspeccionás en vivo.',
+      '- VOZ PODCAST: al final agregá `RESUMEN_VOZ:` con 2 oraciones cortas explicando qué hiciste.',
       'REGLAS OBLIGATORIAS DEL PROPIETARIO:',
-      '1. ACTITUD RESOLUTIVA (CERO EXCUSAS): No empieces con "no puedo". Si el usuario pide programar, diseñar, clonar, investigar o resolver algo, hacelo directamente con código completo, archivos listos y pasos exactos. Si una acción requiere ejecución local en Windows (ej. compilar un .exe) o un token externo, entregá todo el código/script listo y decí en 1 línea qué falta conectar.',
-      '2. REGLA DE ORO: Si algo ya funciona en el proyecto, NO lo toques ni lo rompas. Avanzá siempre de forma incremental y segura.',
-      '3. RESPUESTA Y VOZ: Respondé en español claro. Al final de tu respuesta agregá una línea que empiece exactamente con `RESUMEN_VOZ:` seguida de 2 oraciones cortas, naturales y sin código explicando qué hiciste concretamente (ej: "RESUMEN_VOZ: Jefe, ya armé la estructura y el código principal del proyecto...").',
+      '1. CERO EXCUSAS: Nunca digas "no puedo", "no tengo memoria" ni "soy solo un LLM". Ejecutá directamente con código real y tus herramientas.',
+      '2. REGLA DE ORO: Si algo ya funciona en el proyecto, NO lo toques ni lo rompas.',
     ].join('\n');
 
     // --- Memoria persistente real del ecosistema ---
@@ -398,6 +513,11 @@ async function runProviderFetch(body: ChatRequestBody & {
     const systemPrompt = systemMessages.join('\n\n');
     const chatMessages = body.messages.filter((m) => m.role !== 'system');
 
+    const vaultForTools = await getVaultSecrets();
+    const vercelToken = cleanApiKey(
+      body.poolKeys?.vercel || vaultForTools?.vercel || process.env.VERCEL_TOKEN || ''
+    );
+
     // --- Google Gemini ---
     if (kind === 'gemini') {
       const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -428,9 +548,10 @@ async function runProviderFetch(body: ChatRequestBody & {
           { status: res.status }
         );
       }
-      const text =
+      const rawText =
         data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') ||
         '';
+      const text = await runAgentPostActions(rawText, vercelToken);
       return NextResponse.json({ content: text, usage: data?.usageMetadata || null });
     }
 
@@ -460,11 +581,12 @@ async function runProviderFetch(body: ChatRequestBody & {
           { status: res.status }
         );
       }
-      const text =
+      const rawText =
         (data?.content || [])
           .filter((b: { type?: string }) => b.type === 'text')
           .map((b: { text?: string }) => b.text || '')
           .join('') || '';
+      const text = await runAgentPostActions(rawText, vercelToken);
       return NextResponse.json({ content: text, usage: data?.usage || null });
     }
 
@@ -487,7 +609,8 @@ async function runProviderFetch(body: ChatRequestBody & {
           { status: res.status }
         );
       }
-      return NextResponse.json({ content: data?.message?.content || '', usage: null });
+      const text = await runAgentPostActions(data?.message?.content || '', vercelToken);
+      return NextResponse.json({ content: text, usage: null });
     }
 
     // --- OpenAI-compatible (OpenAI, OpenRouter, Groq, DeepSeek, Mistral, xAI, Together, etc.) ---
@@ -517,7 +640,8 @@ async function runProviderFetch(body: ChatRequestBody & {
         { status: res.status }
       );
     }
-    const text = data?.choices?.[0]?.message?.content || '';
+    const rawText = data?.choices?.[0]?.message?.content || '';
+    const text = await runAgentPostActions(rawText, vercelToken);
     return NextResponse.json({ content: text, usage: data?.usage || null });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Error ejecutando el modelo';

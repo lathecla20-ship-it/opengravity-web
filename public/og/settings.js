@@ -981,6 +981,35 @@
       .join('  ');
     const configuredFreeCount = freePoolIds.filter((f) => Boolean(savedKeys[f.id]) && keyStatus[f.id]?.ok !== false).length;
 
+    const vercelWrap = el('div');
+    vercelWrap.style.cssText = 'display:flex;gap:6px;align-items:center;width:100%;max-width:340px;';
+    const vercelInput = makeInput({
+      value: savedKeys.vercel ?? '',
+      placeholder: 'vercel_...',
+      type: 'password',
+      onCommit: (val) => {
+        const all = { ...(prefs.apiKeys ?? {}) };
+        if (val.length > 0) all.vercel = val;
+        else delete all.vercel;
+        void setPref('apiKeys', all);
+      },
+    });
+    vercelInput.style.flex = '1';
+    const vercelSaveBtn = document.createElement('button');
+    vercelSaveBtn.type = 'button';
+    vercelSaveBtn.textContent = savedKeys.vercel ? '✅ Guardado' : 'Guardar';
+    vercelSaveBtn.style.cssText =
+      'padding:6px 12px;border-radius:8px;border:1px solid rgba(34,197,94,0.45);background:#15803d;color:#fff;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;';
+    vercelSaveBtn.addEventListener('click', async () => {
+      const val = vercelInput.value.trim();
+      const all = { ...(prefs.apiKeys ?? {}) };
+      if (val.length > 0) all.vercel = val;
+      else delete all.vercel;
+      await setPref('apiKeys', all);
+      vercelSaveBtn.textContent = val ? '✅ Guardado' : 'Eliminado';
+    });
+    vercelWrap.append(vercelInput, vercelSaveBtn);
+
     const rows = [
       makeRow({
         label: 'Smart Pool Gratuito',
@@ -990,6 +1019,11 @@
           'count-badge',
           `${configuredFreeCount}/${freePoolIds.length} válidas`,
         ),
+      }),
+      makeRow({
+        label: 'Vercel Token (Despliegue autónomo)',
+        desc: 'Permite a OpenGravity desplegar proyectos en vivo en Vercel automáticamente.',
+        control: vercelWrap,
       }),
       makeRow({
         label: 'Proveedor',
