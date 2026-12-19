@@ -563,6 +563,21 @@
         const geminiKey = (store.prefs.apiKeys || {}).gemini || '';
         const thread = document.getElementById('thread-inner');
         if (thread && rawReply) {
+          // Garantía visual: si app.js ocultó o no pintó el texto, mostrarlo siempre ARRIBA del audio
+          const existingTexts = Array.from(thread.querySelectorAll('.msg-assistant, .assistant-msg, .markdown, .message-content'))
+            .map((el) => (el.textContent || '').trim())
+            .join(' ');
+          const probe = rawReply.replace(/\s+/g, ' ').slice(0, 28).trim();
+          if (!probe || !existingTexts.includes(probe)) {
+            const textCard = document.createElement('div');
+            textCard.className = 'og-guaranteed-reply';
+            textCard.style.cssText =
+              'margin: 8px 0 8px 0; padding: 12px 14px; border-radius: 12px; background: rgba(30,41,59,0.78); border: 1px solid rgba(148,163,184,0.22); color: #f1f5f9; font-size: 14px; line-height: 1.55; white-space: pre-wrap; max-width: 720px;';
+            textCard.textContent = rawReply;
+            thread.appendChild(textCard);
+            thread.scrollTop = thread.scrollHeight;
+          }
+
           const box = document.createElement('div');
           box.style.cssText =
             'margin: 8px 0 14px 0; padding: 10px 12px; border-radius: 12px; background: rgba(17,27,33,0.92); border: 1px solid rgba(37,211,102,0.35); display: flex; flex-direction: column; gap: 6px; max-width: 420px;';
