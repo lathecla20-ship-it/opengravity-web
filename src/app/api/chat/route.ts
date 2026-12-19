@@ -875,8 +875,22 @@ async function runProviderFetch(body: ChatRequestBody & {
         { status: res.status }
       );
     }
-    const rawText = data?.choices?.[0]?.message?.content || '';
+    const choiceMsg = data?.choices?.[0]?.message;
+    const rawText =
+      (typeof choiceMsg?.content === 'string' && choiceMsg.content.trim()
+        ? choiceMsg.content
+        : typeof choiceMsg?.reasoning_content === 'string' && choiceMsg.reasoning_content.trim()
+          ? choiceMsg.reasoning_content
+          : typeof choiceMsg?.reasoning === 'string' && choiceMsg.reasoning.trim()
+            ? choiceMsg.reasoning
+            : '') || '';
     const text = await runAgentPostActions(rawText, vercelToken, mediaKeys);
+    if (!text.trim()) {
+      return NextResponse.json(
+        { error: `El modelo (${model}) devolvió una respuesta vacía.` },
+        { status: 502 }
+      );
+    }
     return NextResponse.json({ content: text, usage: data?.usage || null });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Error ejecutando el modelo';

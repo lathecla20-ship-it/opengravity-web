@@ -548,7 +548,10 @@
           emitChat({ type: 'done' });
           return { ok: false, error: errMsg };
         }
-        const reply = data.content || '';
+        const rawReply = typeof data.content === 'string' ? data.content.trim() : '';
+        const reply =
+          rawReply ||
+          'El modelo no devolvió texto para este pedido. Probá reenviarlo o elegir otro modelo en el selector de abajo.';
         sess.messages.push({ role: 'assistant', content: reply, timestamp: Date.now() });
         sess.updatedAt = Date.now();
         saveStore();
@@ -556,10 +559,10 @@
         emitChat({ type: 'done', text: reply, usage: data.usage || null });
         executePcActionFromReply(reply);
 
-        // Nota de voz automática estilo WhatsApp (Google AI Studio TTS) con estado visible
+        // Nota de voz automática estilo WhatsApp (Google AI Studio TTS) solo después del texto
         const geminiKey = (store.prefs.apiKeys || {}).gemini || '';
         const thread = document.getElementById('thread-inner');
-        if (thread) {
+        if (thread && rawReply) {
           const box = document.createElement('div');
           box.style.cssText =
             'margin: 8px 0 14px 0; padding: 10px 12px; border-radius: 12px; background: rgba(17,27,33,0.92); border: 1px solid rgba(37,211,102,0.35); display: flex; flex-direction: column; gap: 6px; max-width: 420px;';
