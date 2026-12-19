@@ -107,6 +107,31 @@
     void getDesktopBridgeInfo();
   }
 
+  // Botón flotante "↻ Actualizar" para traer al instante los últimos cambios de la nube sin reinstalar el .exe
+  function mountCloudRefreshButton() {
+    if (document.getElementById('og-cloud-refresh-btn')) return;
+    const btn = document.createElement('button');
+    btn.id = 'og-cloud-refresh-btn';
+    btn.type = 'button';
+    btn.title = 'Traer la última versión publicada en la nube (sin reinstalar)';
+    btn.textContent = '↻ Actualizar';
+    btn.style.cssText =
+      'position:fixed;right:12px;bottom:14px;z-index:9999;padding:6px 11px;border-radius:999px;border:1px solid rgba(139,92,246,0.45);background:rgba(15,23,42,0.88);color:#e2e8f0;font-size:11px;font-weight:600;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,0.35);';
+    btn.addEventListener('click', () => {
+      btn.textContent = 'Actualizando...';
+      btn.disabled = true;
+      const url = new URL(window.location.href);
+      url.searchParams.set('og_refresh', String(Date.now()));
+      window.location.replace(url.toString());
+    });
+    document.body.appendChild(btn);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mountCloudRefreshButton, { once: true });
+  } else {
+    mountCloudRefreshButton();
+  }
+
   function escapeHtmlText(str) {
     return String(str || '')
       .replace(/&/g, '&amp;')
