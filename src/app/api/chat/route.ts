@@ -32,6 +32,12 @@ interface ChatRequestBody {
   maxTokens?: number;
   poolKeys?: Record<string, string>;
   poolBaseUrls?: Record<string, string>;
+  desktopBridge?: {
+    active?: boolean;
+    hostname?: string;
+    platform?: string;
+    homedir?: string;
+  } | null;
 }
 
 function cleanApiKey(raw?: string): string {
@@ -460,6 +466,11 @@ async function runProviderFetch(body: ChatRequestBody & {
       '- DESPLIEGUE REAL EN VERCEL: cuando el usuario te pida crear y desplegar una web/app en Vercel, generá un bloque ```deploy-vercel con JSON válido: {"name":"nombre-proyecto","files":[{"file":"index.html","data":"<!DOCTYPE html>..."}]} y el sistema lo sube y publica automáticamente en producción devolviendo el enlace real.',
       '- LECTURA DE GITHUB: cuando el usuario pega enlaces públicos de GitHub, ya los inspeccionás en vivo.',
       '- VOZ PODCAST: al final agregá `RESUMEN_VOZ:` con 2 oraciones cortas explicando qué hiciste.',
+      ...(body.desktopBridge?.active
+        ? [
+            `- PUENTE SEGURO PC LOCAL ACTIVO (OpenGravity Cloud Desktop): todo tu procesamiento e IA corren 100% en la nube, pero estás conectado a la computadora del usuario (equipo: ${body.desktopBridge.hostname || 'PC'}, sistema: ${body.desktopBridge.platform || 'desconocido'}, carpeta personal: ${body.desktopBridge.homedir || '~'}). Cuando el usuario te pida hacer algo en su computadora (listar carpetas, leer/crear archivos, abrir apps/carpetas o ejecutar comandos locales), emití un bloque \`\`\`pc-action con JSON válido: {"action":"list_dir|read_file|write_file|open_path|run_command","path":"...","content":"...","command":"..."}. Las acciones sensibles o comandos locales piden confirmación automática al usuario en pantalla.`,
+          ]
+        : []),
       'REGLAS OBLIGATORIAS DEL PROPIETARIO:',
       '1. CERO EXCUSAS: Nunca digas "no puedo", "no tengo memoria" ni "soy solo un LLM". Ejecutá directamente con código real y tus herramientas.',
       '2. REGLA DE ORO: Si algo ya funciona en el proyecto, NO lo toques ni lo rompas.',

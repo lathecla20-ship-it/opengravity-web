@@ -83,6 +83,119 @@
     }
   }
 
+  // --- Puente seguro OpenGravity Cloud Desktop <-> PC local ---
+  let desktopInfoPromise = null;
+  let cachedDesktopInfo = null;
+  function getDesktopBridgeInfo() {
+    if (!window.opengravityDesktop || !window.opengravityDesktop.isDesktop) {
+      return Promise.resolve(null);
+    }
+    if (cachedDesktopInfo) return Promise.resolve(cachedDesktopInfo);
+    if (!desktopInfoPromise) {
+      desktopInfoPromise = Promise.resolve()
+        .then(() => window.opengravityDesktop.getInfo())
+        .then((info) => {
+          if (info && info.ok) cachedDesktopInfo = info;
+          return cachedDesktopInfo;
+        })
+        .catch(() => null);
+    }
+    return desktopInfoPromise;
+  }
+  if (window.opengravityDesktop && window.opengravityDesktop.isDesktop) {
+    void getDesktopBridgeInfo();
+  }
+
+  function escapeHtmlText(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function executePcActionFromReply(reply) {
+    if (!window.opengravityDesktop || !window.opengravityDesktop.isDesktop) return;
+    const match = String(reply || '').match(/```pc-action\s*([\s\S]*?)```/i);
+    if (!match) return;
+
+    const thread = document.getElementById('thread-inner');
+    const card = document.createElement('div');
+    card.style.cssText =
+      'margin: 8px 0 12px 0; padding: 10px 12px; border-radius: 12px; background: rgba(15,23,42,0.92); border: 1px solid rgba(99,102,241,0.45); display: flex; flex-direction: column; gap: 6px; max-width: 560px; font-size: 12px; color: #e2e8f0;';
+    card.innerHTML = '<div style="color:#a5b4fc;font-weight:600;">PC local · Ejecutando acción solicitada por la nube...</div>';
+    if (thread) {
+      thread.appendChild(card);
+      thread.scrollTop = thread.scrollHeight;
+    }
+
+    let spec;
+    try {
+      spec = JSON.parse(match[1].trim());
+    } catch (err) {
+      card.style.borderColor = 'rgba(239,68,68,0.5)';
+      card.innerHTML = `<div style="color:#fca5a5;font-weight:600;">❌ Bloque pc-action inválido: ${escapeHtmlText(err?.message || 'JSON inválido')}</div>`;
+      return;
+    }
+
+    const action = String(spec?.action || '').trim();
+    const targetPath = spec?.path ? String(spec.path) : '';
+    const bridge = window.opengravityDesktop;
+    let execPromise;
+
+    if (action === 'list_dir') {
+      execPromise = bridge.listDir(targetPath);
+    } else if (action === 'read_file') {
+      execPromise = bridge.readFile(targetPath);
+    } else if (action === 'write_file') {
+      execPromise = bridge.writeFile(targetPath, spec?.content ?? '');
+    } else if (action === 'open_path') {
+      execPromise = bridge.openPath(targetPath);
+    } else if (action === 'run_command') {
+      execPromise = bridge.runCommand(spec?.command ?? '', targetPath || undefined);
+    } else {
+      execPromise = Promise.resolve({ ok: false, error: `Acción no soportada: ${action || '(vacía)'}` });
+    }
+
+    Promise.resolve(execPromise)
+      .then((res) => {
+        if (res && res.ok) {
+          let summary = '';
+          if (action === 'list_dir') {
+            const items = (res.entries || [])
+              .slice(0, 40)
+              .map((e) => `${e.type === 'dir' ? '📁' : '📄'} ${e.name}`)
+              .join('\n');
+            summary = `${res.path} (${res.totalCount ?? (res.entries || []).length} elementos)${res.truncated ? ' [truncado]' : ''}\n${items}`;
+          } else if (action === 'read_file') {
+            const snippet = String(res.content || '').slice(0, 1200);
+            summary = `${res.path} (${res.size ?? snippet.length} bytes)${res.truncated ? ' [truncado]' : ''}\n${snippet}`;
+          } else if (action === 'write_file') {
+            summary = `Archivo guardado: ${res.path} (${res.bytes ?? 0} bytes)`;
+          } else if (action === 'open_path') {
+            summary = `Abierto en tu PC: ${res.path}`;
+          } else if (action === 'run_command') {
+            const out = [res.stdout, res.stderr].filter(Boolean).join('\n').trim().slice(0, 1500);
+            summary = `exit=${res.exitCode ?? 0}${out ? `\n${out}` : '\n(sin salida)'}`;
+          }
+          card.style.borderColor = 'rgba(34,197,94,0.45)';
+          card.innerHTML =
+            `<div style="color:#86efac;font-weight:600;">✅ PC local · ${escapeHtmlText(action)}</div>` +
+            `<pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-size:11px;color:#cbd5e1;max-height:220px;overflow:auto;">${escapeHtmlText(summary)}</pre>`;
+        } else {
+          card.style.borderColor = 'rgba(239,68,68,0.5)';
+          card.innerHTML =
+            `<div style="color:#fca5a5;font-weight:600;">❌ PC local · ${escapeHtmlText(action || 'acción')}</div>` +
+            `<div style="color:#fecaca;font-size:11px;">${escapeHtmlText(res?.error || 'Error desconocido')}</div>`;
+        }
+        if (thread) thread.scrollTop = thread.scrollHeight;
+      })
+      .catch((err) => {
+        card.style.borderColor = 'rgba(239,68,68,0.5)';
+        card.innerHTML = `<div style="color:#fca5a5;font-weight:600;">❌ PC local · Error: ${escapeHtmlText(err?.message || 'Fallo IPC')}</div>`;
+      });
+  }
+
+
   function buildProvidersList() {
     const apiKeys = store.prefs.apiKeys || {};
     const baseUrls = store.prefs.baseUrls || {};
@@ -371,6 +484,7 @@
 
       abortCtrl = new AbortController();
       try {
+        const dInfo = await getDesktopBridgeInfo();
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -383,6 +497,14 @@
             model: store.model,
             poolKeys: store.prefs.apiKeys || {},
             poolBaseUrls: store.prefs.baseUrls || {},
+            desktopBridge: dInfo
+              ? {
+                  active: true,
+                  hostname: dInfo.hostname,
+                  platform: dInfo.platform,
+                  homedir: dInfo.homedir,
+                }
+              : null,
             messages: sess.messages.map((m) => ({ role: m.role, content: m.content })),
           }),
         });
@@ -399,6 +521,7 @@
         saveStore();
         emitChat({ type: 'text', text: reply, delta: reply });
         emitChat({ type: 'done', text: reply, usage: data.usage || null });
+        executePcActionFromReply(reply);
 
         // Nota de voz automática estilo WhatsApp (Google AI Studio TTS) con estado visible
         const geminiKey = (store.prefs.apiKeys || {}).gemini || '';

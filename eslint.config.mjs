@@ -15,6 +15,7 @@ const eslintConfig = defineConfig([
     "public/og/**",
     "public/desktop/**",
     "desktop/**",
+    "desktop-cloud/**",
   ]),
 ]);
 

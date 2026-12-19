@@ -1,0 +1,50 @@
+name: Build OpenGravity Cloud Desktop (.exe)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-cloud-desktop:
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies and build Windows .exe (NSIS + Portable)
+        working-directory: desktop-cloud
+        run: |
+          npm install
+          npm run dist
+
+      - name: Upload Windows .exe installers as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenGravity-Cloud-Desktop-Windows
+          path: desktop-cloud/dist/*.exe
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "cloud-desktop-v1.0.0"
+          $files = Get-ChildItem -Path "desktop-cloud/dist/*.exe" | ForEach-Object { $_.FullName }
+          if (-not $files -or $files.Count -eq 0) {
+            throw "No se encontraron archivos .exe en desktop-cloud/dist/"
+          }
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $files --clobber
+          } else {
+            gh release create $tag $files --title "OpenGravity Cloud Desktop v1.0.0" --notes "Ejecutable liviano para Windows conectado 100% a la nube (https://opengravity-web-kohl.vercel.app) con puente seguro hacia tu PC (listar carpetas, leer/escribir archivos, abrir rutas y comandos locales con confirmación)."
+          }

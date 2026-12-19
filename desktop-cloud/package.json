@@ -1,0 +1,56 @@
+{
+  "name": "opengravity-cloud-desktop",
+  "version": "1.0.0",
+  "description": "Cliente de escritorio liviano para OpenGravity Cloud. Todo el procesamiento corre en la nube con puente seguro hacia tu PC.",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis portable"
+  },
+  "author": "Matias - OpenGravity",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.matias.opengravity.cloud",
+    "productName": "OpenGravity Cloud",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "icon.ico",
+      "icon.png"
+    ],
+    "win": {
+      "icon": "icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "OpenGravity-Cloud-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "OpenGravity-Cloud-Portable-${version}.exe"
+    }
+  }
+}
