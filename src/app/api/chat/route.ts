@@ -121,9 +121,26 @@ async function deployFilesToVercel(params: {
   }
 }
 
+interface MediaApiKeys {
+  higgsfield: string;
+  magnific: string;
+}
+
+function sanitizeMediaEndpoint(raw: string | undefined, fallback: string): string | null {
+  const cleaned = String(raw || fallback)
+    .trim()
+    .replace(/^\/+/, '');
+  if (!cleaned) return fallback;
+  if (cleaned.includes('..') || /^https?:\/\//i.test(cleaned) || cleaned.includes('\\')) {
+    return null;
+  }
+  return cleaned;
+}
+
 async function runAgentPostActions(
   content: string,
-  vercelToken: string
+  vercelToken: string,
+  mediaKeys: MediaApiKeys = { higgsfield: '', magnific: '' }
 ): Promise<string> {
   let finalContent = content;
 
@@ -195,6 +212,76 @@ async function runAgentPostActions(
       }
     } catch {
       // Ignorar JSON inválido en worker-job
+    }
+  }
+
+  // 4. Generación real de imagen/video en Higgsfield AI o Magnific si el agente emite ```media-action ... ```
+  const mediaBlock = finalContent.match(/```media-action\s*([\s\S]*?)```/i);
+  if (mediaBlock && mediaBlock[1]) {
+    try {
+      const parsed = JSON.parse(mediaBlock[1].trim()) as {
+        provider?: string;
+        action?: 'submit' | 'status' | 'request';
+        endpoint?: string;
+        requestId?: string;
+        method?: 'GET' | 'POST';
+        payload?: Record<string, unknown>;
+      };
+      const provider = String(parsed.provider || '').toLowerCase();
+      if (provider !== 'higgsfield' && provider !== 'magnific') {
+        finalContent += `\n\n❌ **media-action inválido:** proveedor "${provider || '(vacío)'}" no soportado (usá \`higgsfield\` o \`magnific\`).`;
+      } else {
+        const key = provider === 'higgsfield' ? mediaKeys.higgsfield : mediaKeys.magnific;
+        if (!key) {
+          const label =
+            provider === 'higgsfield' ? 'Higgsfield AI (KEY_ID:KEY_SECRET)' : 'Magnific (x-magnific-api-key)';
+          finalContent += `\n\n> ⚠️ **${provider === 'higgsfield' ? 'Higgsfield AI' : 'Magnific'} pendiente**: cargá tu credencial **${label}** en **Ajustes → Modelos**.`;
+        } else {
+          let targetUrl = '';
+          let method: 'GET' | 'POST' = parsed.method === 'GET' ? 'GET' : 'POST';
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+
+          if (provider === 'higgsfield') {
+            headers['Authorization'] = /^key\s+/i.test(key) ? key : `Key ${key}`;
+            if (parsed.action === 'status' && parsed.requestId) {
+              method = 'GET';
+              targetUrl = `https://api.higgsfield.ai/requests/${encodeURIComponent(parsed.requestId)}/status`;
+            } else {
+              const ep = sanitizeMediaEndpoint(parsed.endpoint, '');
+              if (ep) targetUrl = `https://api.higgsfield.ai/${ep}`;
+            }
+          } else {
+            headers['x-magnific-api-key'] = key;
+            const ep = sanitizeMediaEndpoint(parsed.endpoint, 'v1/ai/mystic');
+            if (ep) targetUrl = `https://api.magnific.com/${ep}`;
+          }
+
+          if (!targetUrl) {
+            finalContent += `\n\n❌ **media-action inválido:** endpoint faltante o no permitido para \`${provider}\`.`;
+          } else {
+            const mediaRes = await fetch(targetUrl, {
+              method,
+              headers,
+              body: method === 'POST' ? JSON.stringify(parsed.payload || {}) : undefined,
+              cache: 'no-store',
+            });
+            const mediaData = await mediaRes
+              .json()
+              .catch(async () => ({ raw: (await mediaRes.text().catch(() => '')).slice(0, 600) }));
+            const preview = JSON.stringify(mediaData).slice(0, 900);
+            if (mediaRes.ok) {
+              const reqId =
+                (mediaData && typeof mediaData === 'object' && ('request_id' in mediaData ? mediaData.request_id : 'data' in mediaData && mediaData.data && typeof mediaData.data === 'object' && 'task_id' in mediaData.data ? mediaData.data.task_id : null)) ||
+                null;
+              finalContent += `\n\n🎬 **${provider === 'higgsfield' ? 'Higgsfield AI' : 'Magnific'} (HTTP ${mediaRes.status}):**${reqId ? ` ID \`${String(reqId)}\`` : ''}\n\`\`\`json\n${preview}\n\`\`\``;
+            } else {
+              finalContent += `\n\n❌ **Error en ${provider === 'higgsfield' ? 'Higgsfield AI' : 'Magnific'} (HTTP ${mediaRes.status}):**\n\`\`\`json\n${preview}\n\`\`\``;
+            }
+          }
+        }
+      }
+    } catch (err) {
+      finalContent += `\n\n❌ **Bloque media-action inválido:** ${err instanceof Error ? err.message : 'JSON inválido'}`;
     }
   }
 
@@ -464,6 +551,7 @@ async function runProviderFetch(body: ChatRequestBody & {
       'HERRAMIENTAS REALES ACTIVAS QUE PODÉS EJECUTAR EN ESTA RESPUESTA:',
       '- MEMORIA PERSISTENTE: ya tenés memoria persistente de 3 niveles. Para guardar un dato o decisión nueva para futuras conversaciones, agregá una línea: `MEMORIA_GUARDAR: <dato concreto>`.',
       '- DESPLIEGUE REAL EN VERCEL: cuando el usuario te pida crear y desplegar una web/app en Vercel, generá un bloque ```deploy-vercel con JSON válido: {"name":"nombre-proyecto","files":[{"file":"index.html","data":"<!DOCTYPE html>..."}]} y el sistema lo sube y publica automáticamente en producción devolviendo el enlace real.',
+      '- GENERACIÓN DE IMAGEN Y VIDEO (HIGGSFIELD AI Y MAGNIFIC): cuando el usuario pida crear o mejorar imágenes/videos usando Higgsfield AI (higgsfield.ai) o Magnific (magnific.com), emití un bloque ```media-action con JSON válido: {"provider":"higgsfield","endpoint":"<ruta-modelo>","payload":{...}} o {"provider":"magnific","endpoint":"v1/ai/mystic","payload":{"prompt":"..."}} y el servidor ejecutará la llamada real a la API con la clave guardada en Ajustes → Modelos.',
       '- LECTURA DE GITHUB: cuando el usuario pega enlaces públicos de GitHub, ya los inspeccionás en vivo.',
       '- VOZ PODCAST: al final agregá `RESUMEN_VOZ:` con 2 oraciones cortas explicando qué hiciste.',
       ...(body.desktopBridge?.active
@@ -603,6 +691,14 @@ async function runProviderFetch(body: ChatRequestBody & {
     const vercelToken = cleanApiKey(
       body.poolKeys?.vercel || vaultForTools?.vercel || process.env.VERCEL_TOKEN || ''
     );
+    const mediaKeys: MediaApiKeys = {
+      higgsfield: cleanApiKey(
+        body.poolKeys?.higgsfield || vaultForTools?.higgsfield || process.env.HIGGSFIELD_API_KEY || ''
+      ),
+      magnific: cleanApiKey(
+        body.poolKeys?.magnific || vaultForTools?.magnific || process.env.MAGNIFIC_API_KEY || ''
+      ),
+    };
 
     // --- Google Gemini ---
     if (kind === 'gemini') {
@@ -637,7 +733,7 @@ async function runProviderFetch(body: ChatRequestBody & {
       const rawText =
         data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') ||
         '';
-      const text = await runAgentPostActions(rawText, vercelToken);
+      const text = await runAgentPostActions(rawText, vercelToken, mediaKeys);
       return NextResponse.json({ content: text, usage: data?.usageMetadata || null });
     }
 
@@ -672,7 +768,7 @@ async function runProviderFetch(body: ChatRequestBody & {
           .filter((b: { type?: string }) => b.type === 'text')
           .map((b: { text?: string }) => b.text || '')
           .join('') || '';
-      const text = await runAgentPostActions(rawText, vercelToken);
+      const text = await runAgentPostActions(rawText, vercelToken, mediaKeys);
       return NextResponse.json({ content: text, usage: data?.usage || null });
     }
 
@@ -695,7 +791,7 @@ async function runProviderFetch(body: ChatRequestBody & {
           { status: res.status }
         );
       }
-      const text = await runAgentPostActions(data?.message?.content || '', vercelToken);
+      const text = await runAgentPostActions(data?.message?.content || '', vercelToken, mediaKeys);
       return NextResponse.json({ content: text, usage: null });
     }
 
@@ -727,7 +823,7 @@ async function runProviderFetch(body: ChatRequestBody & {
       );
     }
     const rawText = data?.choices?.[0]?.message?.content || '';
-    const text = await runAgentPostActions(rawText, vercelToken);
+    const text = await runAgentPostActions(rawText, vercelToken, mediaKeys);
     return NextResponse.json({ content: text, usage: data?.usage || null });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Error ejecutando el modelo';

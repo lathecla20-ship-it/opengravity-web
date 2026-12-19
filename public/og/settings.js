@@ -1010,7 +1010,7 @@
     });
     vercelWrap.append(vercelInput, vercelSaveBtn);
 
-    // Fila genérica para claves de servicios creativos (Magnific / GitFill)
+    // Fila genérica para claves de servicios creativos (Higgsfield AI / Magnific)
     const makeKeyWrap = (keyId, placeholder) => {
       const wrap = el('div');
       wrap.style.cssText = 'display:flex;gap:6px;align-items:center;width:100%;max-width:340px;';
@@ -1018,7 +1018,12 @@
         value: savedKeys[keyId] ?? '',
         placeholder,
         type: 'password',
-        onCommit: () => {},
+        onCommit: (val) => {
+          const all = { ...(prefs.apiKeys ?? {}) };
+          if (val.length > 0) all[keyId] = val;
+          else delete all[keyId];
+          void setPref('apiKeys', all);
+        },
       });
       input.style.flex = '1';
       const btn = document.createElement('button');
@@ -1037,8 +1042,8 @@
       wrap.append(input, btn);
       return wrap;
     };
-    const magnificWrap = makeKeyWrap('magnific', 'API key de Magnific');
-    const gitfillWrap = makeKeyWrap('gitfill', 'API key de GitFill');
+    const higgsfieldWrap = makeKeyWrap('higgsfield', 'KEY_ID:KEY_SECRET');
+    const magnificWrap = makeKeyWrap('magnific', 'x-magnific-api-key');
 
     const rows = [
       makeRow({
@@ -1056,14 +1061,14 @@
         control: vercelWrap,
       }),
       makeRow({
-        label: 'Magnific API (imagen/video, todo en uno)',
-        desc: 'Clave para generar y mejorar imágenes y video con Magnific.',
-        control: magnificWrap,
+        label: 'Higgsfield AI API (imagen/video)',
+        desc: 'Generación de imágenes y video en higgsfield.ai. Pegá tu credencial en formato KEY_ID:KEY_SECRET desde console.higgsfield.ai.',
+        control: higgsfieldWrap,
       }),
       makeRow({
-        label: 'GitFill API',
-        desc: 'Clave para GitFill (confirmame el servicio exacto si es otro).',
-        control: gitfillWrap,
+        label: 'Magnific API (imagen/video, todo en uno)',
+        desc: 'Clave x-magnific-api-key de magnific.com (antes Freepik API) para generar y mejorar imágenes y video.',
+        control: magnificWrap,
       }),
       makeRow({
         label: 'Proveedor',
