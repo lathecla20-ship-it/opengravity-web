@@ -5,6 +5,7 @@
 
   const DEFAULT_CATALOG = [
     { id: 'free-pool', label: 'Free Pool Auto-Fallback (Estilo FreeLLMAPI)', kind: 'openai', baseUrl: 'https://opengravity.local/free-pool', local: true, models: ['auto-free-best', 'auto-free-coding', 'auto-free-fast'], note: 'Rota automáticamente entre todas tus claves gratuitas (Gemini, NVIDIA NIM, Groq, OpenRouter, Cerebras, Z.ai, Cloudflare).' },
+    { id: 'qwen-cloud', label: 'Qwen Cloud Personal (Google Cloud)', kind: 'openai', baseUrl: '', custom: true, models: ['Qwen4-35B-A3B-abliterated-UD-Q4_K_XL'], note: 'Modelo propio en Google Cloud vía llama-server (OpenAI-compatible).' },
     { id: 'nvidia-nim', label: 'NVIDIA NIM (Gratis)', kind: 'openai', baseUrl: 'https://integrate.api.nvidia.com/v1', models: ['z-ai/glm-5.3-flash', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'moonshotai/kimi-k3.1-pro', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'minimaxai/minimax-m3.1-flash'], note: 'Capa gratuita de build.nvidia.com sin tarjeta.' },
     { id: 'cloudflare-ai', label: 'Cloudflare Workers AI (Gratis)', kind: 'openai', baseUrl: 'https://api.cloudflare.com/client/v4/accounts/TU_ACCOUNT_ID/ai/v1', custom: true, models: ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/qwen/qwen2.5-coder-32b-instruct', '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b'], note: 'Pegá tu Account ID en la URL y tu API Token de Cloudflare.' },
     { id: 'gemini', label: 'Google Gemini', kind: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', models: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash'], note: 'Modelos Gemini de Google AI Studio.' },
@@ -485,6 +486,7 @@
       abortCtrl = new AbortController();
       try {
         const dInfo = await getDesktopBridgeInfo();
+        const pendingImgs = Array.isArray(window.__ogPendingImages) ? window.__ogPendingImages.slice() : [];
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -497,6 +499,7 @@
             model: store.model,
             poolKeys: store.prefs.apiKeys || {},
             poolBaseUrls: store.prefs.baseUrls || {},
+            images: pendingImgs,
             desktopBridge: dInfo
               ? {
                   active: true,
@@ -508,6 +511,11 @@
             messages: sess.messages.map((m) => ({ role: m.role, content: m.content })),
           }),
         });
+        if (pendingImgs.length > 0) {
+          window.__ogPendingImages = [];
+          const strip = document.getElementById('og-image-preview-strip');
+          if (strip) strip.remove();
+        }
         clearTimeout(progressTimer);
         const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
         if (!res.ok) {

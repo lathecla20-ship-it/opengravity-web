@@ -94,6 +94,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ models });
     }
 
+    const NON_CHAT_MODEL_RE =
+      /seedance|sora|veo|kling|runway|luma|pika|hailuo|wan\d|flux|sdxl|stable-diffusion|dall-e|imagen|midjourney|whisper|transcribe|tts|speech|audio-preview|embedding|embed-|rerank|moderation|guardrail|bge-/i;
+
+    const filterChatModels = (ids: string[]) => {
+      const chat: string[] = [];
+      const specialized: string[] = [];
+      for (const id of ids) {
+        if (NON_CHAT_MODEL_RE.test(id)) specialized.push(id);
+        else chat.push(id);
+      }
+      return { chat: chat.length > 0 ? chat : ids, specializedCount: specialized.length };
+    };
+
     // OpenAI-compatible
     const headers: Record<string, string> = {
       ...(body.extraHeaders || {}),
@@ -112,11 +125,12 @@ export async function POST(request: NextRequest) {
       );
     }
     const data = (await res.json()) as { data?: Array<{ id?: string }> };
-    const models = (data.data || [])
+    const allIds = (data.data || [])
       .map((m) => m.id || '')
       .filter(Boolean)
       .sort();
-    return NextResponse.json({ models });
+    const { chat, specializedCount } = filterChatModels(allIds);
+    return NextResponse.json({ models: chat, filteredNonChatCount: specializedCount });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Error consultando modelos';
     return NextResponse.json({ error: message }, { status: 500 });

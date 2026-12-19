@@ -37,6 +37,16 @@ export const PROVIDER_CATALOG: ProviderSpec[] = [
     note: 'Combina automáticamente tus claves gratuitas (Gemini, NVIDIA NIM, Groq, OpenRouter, Cerebras, Z.ai, Cloudflare) y rota si alguna llega al límite 429.',
   },
   {
+    id: 'qwen-cloud',
+    label: 'Qwen Cloud Personal (Google Cloud)',
+    kind: 'openai',
+    baseUrl: '',
+    envKey: 'QWEN_CLOUD_API_KEY',
+    custom: true,
+    defaultModels: ['Qwen4-35B-A3B-abliterated-UD-Q4_K_XL'],
+    note: 'Modelo propio en Google Cloud vía llama-server (OpenAI-compatible). Requiere aprobar la VM GPU y configurar Base URL + API Key.',
+  },
+  {
     id: 'nvidia-nim',
     label: 'NVIDIA NIM (Gratis)',
     kind: 'openai',

@@ -2825,20 +2825,104 @@ async function attachFile() {
   }
 }
 
-/** Adjunta una imagen: se guarda en la carpeta temporal y se menciona. */
+/** Renderiza la barra de miniaturas de imágenes pendientes arriba del compositor. */
+function renderPendingImageStrip() {
+  const composer = document.querySelector('.composer') || els.input?.closest('form') || els.input?.parentElement;
+  if (!composer) return;
+  let strip = document.getElementById('og-image-preview-strip');
+  const imgs = Array.isArray(window.__ogPendingImages) ? window.__ogPendingImages : [];
+  if (imgs.length === 0) {
+    strip?.remove();
+    return;
+  }
+  if (!strip) {
+    strip = document.createElement('div');
+    strip.id = 'og-image-preview-strip';
+    strip.style.cssText =
+      'display:flex;flex-wrap:wrap;gap:8px;padding:8px 10px 4px 10px;align-items:center;';
+    composer.insertBefore(strip, composer.firstChild);
+  }
+  strip.innerHTML = '';
+  imgs.forEach((img, idx) => {
+    const item = document.createElement('div');
+    item.style.cssText =
+      'position:relative;display:inline-flex;align-items:center;gap:6px;padding:4px 8px 4px 4px;border-radius:10px;background:rgba(30,41,59,0.9);border:1px solid rgba(139,92,246,0.45);font-size:11px;color:#e2e8f0;';
+    const thumb = document.createElement('img');
+    thumb.src = img.dataUrl;
+    thumb.alt = img.name || 'imagen';
+    thumb.style.cssText = 'width:36px;height:36px;object-fit:cover;border-radius:6px;';
+    const label = document.createElement('span');
+    label.textContent = (img.name || 'imagen').slice(0, 22);
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.textContent = '×';
+    rm.title = 'Quitar imagen';
+    rm.style.cssText =
+      'background:rgba(239,68,68,0.85);color:#fff;border:none;border-radius:999px;width:18px;height:18px;cursor:pointer;font-size:12px;line-height:1;display:inline-flex;align-items:center;justify-content:center;';
+    rm.addEventListener('click', () => {
+      window.__ogPendingImages.splice(idx, 1);
+      ui.pendingImages = window.__ogPendingImages.map((x) => x.name);
+      renderPendingImageStrip();
+    });
+    item.append(thumb, label, rm);
+    strip.appendChild(item);
+  });
+}
+
+function queueImageFiles(fileList) {
+  const files = Array.from(fileList || []).filter((f) => f && /^image\//i.test(f.type));
+  if (files.length === 0) return;
+  window.__ogPendingImages = Array.isArray(window.__ogPendingImages) ? window.__ogPendingImages : [];
+  files.forEach((file) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return;
+      window.__ogPendingImages.push({
+        name: file.name || `imagen-${Date.now()}.png`,
+        mimeType: file.type || 'image/png',
+        dataUrl: reader.result,
+      });
+      ui.pendingImages = window.__ogPendingImages.map((x) => x.name);
+      renderPendingImageStrip();
+      addNotice(`Imagen adjunta: ${file.name || 'imagen'}. Lista para enviar.`, 'info');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Adjunta una o varias imágenes reales con vista previa y envío multimodal. */
 async function attachImage() {
   try {
-    const filePath = await window.api.openImageDialog();
-    if (!filePath) return;
-
-    const relative = await window.api.relativePath(filePath).catch(() => filePath);
-    insertIntoInput(`@${relative} `);
-    ui.pendingImages = [...(ui.pendingImages ?? []), relative];
-    addNotice(`Imagen adjunta: ${relative}. Se enviará al modelo con el mensaje.`, 'info');
+    const picker = document.createElement('input');
+    picker.type = 'file';
+    picker.accept = 'image/*';
+    picker.multiple = true;
+    picker.onchange = () => {
+      if (picker.files && picker.files.length > 0) {
+        queueImageFiles(picker.files);
+      }
+    };
+    picker.click();
   } catch (error) {
     console.error('No se pudo adjuntar la imagen:', error);
   }
 }
+
+// Pegar imágenes directo desde el portapapeles (Ctrl+V) y arrastrar y soltar
+document.addEventListener('paste', (ev) => {
+  const items = ev.clipboardData?.items;
+  if (!items) return;
+  const imgFiles = [];
+  for (const it of items) {
+    if (it.type && it.type.startsWith('image/')) {
+      const f = it.getAsFile();
+      if (f) imgFiles.push(f);
+    }
+  }
+  if (imgFiles.length > 0) {
+    queueImageFiles(imgFiles);
+  }
+});
 
 /** Abre el selector de menciones con "@". */
 function insertMentionTrigger() {
@@ -2859,12 +2943,82 @@ function insertIntoInput(text) {
   updateSendState();
 }
 
-/** Dictado por voz con la API de reconocimiento del navegador. */
+/** Grabación y transcripción en la nube (/api/stt) para Electron o cuando falla Web Speech API. */
+async function toggleCloudDictation(button) {
+  if (ui.cloudRecorder && ui.cloudRecorder.state === 'recording') {
+    ui.cloudRecorder.stop();
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const chunks = [];
+    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : '';
+    const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    ui.cloudRecorder = recorder;
+    button?.classList.add('is-recording');
+    addNotice('Escuchando (cloud es-AR)... Tocá de nuevo el micrófono para transcribir.', 'info');
+
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+    };
+
+    recorder.onstop = async () => {
+      button?.classList.remove('is-recording');
+      ui.cloudRecorder = null;
+      stream.getTracks().forEach((t) => t.stop());
+      if (chunks.length === 0) return;
+
+      const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+      const fd = new FormData();
+      fd.append('audio', blob, 'dictation.webm');
+      try {
+        const rawStore = JSON.parse(localStorage.getItem('opengravity_web_bridge_v1') || '{}');
+        const keys = rawStore?.prefs?.apiKeys || {};
+        if (keys.groq) fd.append('groqKey', keys.groq);
+        if (keys.gemini) fd.append('geminiKey', keys.gemini);
+      } catch {}
+
+      try {
+        addNotice('Transcribiendo audio en la nube...', 'info');
+        const res = await fetch('/api/stt', { method: 'POST', body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.text) {
+          const base = els.input.value;
+          els.input.value = `${base}${base && !base.endsWith(' ') ? ' ' : ''}${data.text}`;
+          autoGrow();
+          updateSendState();
+          els.input.focus();
+        } else {
+          addNotice(data?.error || 'No se pudo transcribir el audio.', 'warning');
+        }
+      } catch (err) {
+        addNotice(`Error transcribiendo audio: ${err?.message || 'red'}`, 'warning');
+      }
+    };
+
+    recorder.start();
+  } catch (err) {
+    button?.classList.remove('is-recording');
+    addNotice(`No se pudo acceder al micrófono: ${err?.message || 'permiso denegado'}`, 'warning');
+  }
+}
+
+/** Dictado por voz con español argentino (auto-fallback a transcripción cloud en Electron o si hay error de red). */
 function toggleDictation() {
+  const button = document.getElementById('btn-voice');
   const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
 
-  if (!Recognition) {
-    addNotice('Este sistema no ofrece reconocimiento de voz.', 'warning');
+  if (!Recognition || window.opengravityDesktop?.isDesktop) {
+    void toggleCloudDictation(button);
+    return;
+  }
+
+  if (ui.cloudRecorder && ui.cloudRecorder.state === 'recording') {
+    ui.cloudRecorder.stop();
     return;
   }
 
@@ -2874,12 +3028,11 @@ function toggleDictation() {
   }
 
   const recognition = new Recognition();
-  recognition.lang = 'es-ES';
+  recognition.lang = 'es-AR';
   recognition.continuous = false;
   recognition.interimResults = true;
 
   const base = els.input.value;
-  const button = document.getElementById('btn-voice');
   button?.classList.add('is-recording');
 
   recognition.onresult = (event) => {
@@ -2893,6 +3046,12 @@ function toggleDictation() {
   };
 
   recognition.onerror = (event) => {
+    if (event.error === 'network') {
+      ui.dictation = null;
+      button?.classList.remove('is-recording');
+      void toggleCloudDictation(button);
+      return;
+    }
     if (event.error !== 'aborted') {
       addNotice(`No se pudo dictar: ${event.error}`, 'warning');
     }

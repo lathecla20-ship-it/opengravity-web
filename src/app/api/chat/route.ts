@@ -38,6 +38,11 @@ interface ChatRequestBody {
     platform?: string;
     homedir?: string;
   } | null;
+  images?: Array<{
+    name?: string;
+    mimeType?: string;
+    dataUrl: string;
+  }>;
 }
 
 function cleanApiKey(raw?: string): string {
@@ -700,13 +705,32 @@ async function runProviderFetch(body: ChatRequestBody & {
       ),
     };
 
+    const attachedImages = Array.isArray(body.images)
+      ? body.images.filter((img) => img && typeof img.dataUrl === 'string' && img.dataUrl.startsWith('data:image/'))
+      : [];
+
+    const parseDataUrl = (dataUrl: string, fallbackMime = 'image/png') => {
+      const m = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+      if (!m) return { mimeType: fallbackMime, base64: '' };
+      return { mimeType: m[1] || fallbackMime, base64: m[2] || '' };
+    };
+
     // --- Google Gemini ---
     if (kind === 'gemini') {
       const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const contents = chatMessages.map((m) => ({
-        role: m.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: m.content }],
-      }));
+      const contents = chatMessages.map((m, idx) => {
+        const isLastUser = idx === chatMessages.length - 1 && m.role === 'user' && attachedImages.length > 0;
+        const parts: Array<Record<string, unknown>> = [{ text: m.content || (isLastUser ? 'Analizá la imagen adjunta.' : '') }];
+        if (isLastUser) {
+          for (const img of attachedImages) {
+            const parsed = parseDataUrl(img.dataUrl, img.mimeType);
+            if (parsed.base64) {
+              parts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.base64 } });
+            }
+          }
+        }
+        return { role: m.role === 'assistant' ? 'model' : 'user', parts };
+      });
       const payload: Record<string, unknown> = {
         contents,
         generationConfig: {
@@ -745,6 +769,22 @@ async function runProviderFetch(body: ChatRequestBody & {
         'anthropic-version': '2023-06-01',
         ...(body.extraHeaders || {}),
       };
+      const anthropicMessages = chatMessages.map((m, idx) => {
+        const isLastUser = idx === chatMessages.length - 1 && m.role === 'user' && attachedImages.length > 0;
+        if (!isLastUser) return { role: m.role, content: m.content };
+        const contentBlocks: Array<Record<string, unknown>> = [];
+        for (const img of attachedImages) {
+          const parsed = parseDataUrl(img.dataUrl, img.mimeType);
+          if (parsed.base64) {
+            contentBlocks.push({
+              type: 'image',
+              source: { type: 'base64', media_type: parsed.mimeType, data: parsed.base64 },
+            });
+          }
+        }
+        contentBlocks.push({ type: 'text', text: m.content || 'Analizá la imagen adjunta.' });
+        return { role: m.role, content: contentBlocks };
+      });
       const res = await fetch(`${baseUrl}/messages`, {
         method: 'POST',
         headers,
@@ -753,7 +793,7 @@ async function runProviderFetch(body: ChatRequestBody & {
           max_tokens: maxTokens,
           temperature,
           system: systemPrompt || undefined,
-          messages: chatMessages.map((m) => ({ role: m.role, content: m.content })),
+          messages: anthropicMessages,
         }),
       });
       const data = await safeJsonParse(res);
@@ -795,12 +835,25 @@ async function runProviderFetch(body: ChatRequestBody & {
       return NextResponse.json({ content: text, usage: null });
     }
 
-    // --- OpenAI-compatible (OpenAI, OpenRouter, Groq, DeepSeek, Mistral, xAI, Together, etc.) ---
+    // --- OpenAI-compatible (OpenAI, OpenRouter, Groq, DeepSeek, Mistral, xAI, Qwen Cloud, etc.) ---
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...(body.extraHeaders || {}),
     };
     if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+
+    const openAiMessages = chatMessages.map((m, idx) => {
+      const isLastUser = idx === chatMessages.length - 1 && m.role === 'user' && attachedImages.length > 0;
+      if (!isLastUser) return { role: m.role, content: m.content };
+      const parts: Array<Record<string, unknown>> = [
+        { type: 'text', text: m.content || 'Analizá la imagen adjunta.' },
+        ...attachedImages.map((img) => ({
+          type: 'image_url',
+          image_url: { url: img.dataUrl },
+        })),
+      ];
+      return { role: m.role, content: parts };
+    });
 
     const res = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
@@ -811,7 +864,7 @@ async function runProviderFetch(body: ChatRequestBody & {
         max_tokens: maxTokens,
         messages: [
           ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
-          ...chatMessages,
+          ...openAiMessages,
         ],
       }),
     });
