@@ -1010,6 +1010,36 @@
     });
     vercelWrap.append(vercelInput, vercelSaveBtn);
 
+    // Fila genérica para claves de servicios creativos (Magnific / GitFill)
+    const makeKeyWrap = (keyId, placeholder) => {
+      const wrap = el('div');
+      wrap.style.cssText = 'display:flex;gap:6px;align-items:center;width:100%;max-width:340px;';
+      const input = makeInput({
+        value: savedKeys[keyId] ?? '',
+        placeholder,
+        type: 'password',
+        onCommit: () => {},
+      });
+      input.style.flex = '1';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = savedKeys[keyId] ? '✅ Guardado' : 'Guardar';
+      btn.style.cssText =
+        'padding:6px 12px;border-radius:8px;border:1px solid rgba(34,197,94,0.45);background:#15803d;color:#fff;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;';
+      btn.addEventListener('click', async () => {
+        const val = input.value.trim();
+        const all = { ...(prefs.apiKeys ?? {}) };
+        if (val.length > 0) all[keyId] = val;
+        else delete all[keyId];
+        await setPref('apiKeys', all);
+        btn.textContent = val ? '✅ Guardado' : 'Eliminado';
+      });
+      wrap.append(input, btn);
+      return wrap;
+    };
+    const magnificWrap = makeKeyWrap('magnific', 'API key de Magnific');
+    const gitfillWrap = makeKeyWrap('gitfill', 'API key de GitFill');
+
     const rows = [
       makeRow({
         label: 'Smart Pool Gratuito',
@@ -1024,6 +1054,16 @@
         label: 'Vercel Token (Despliegue autónomo)',
         desc: 'Permite a OpenGravity desplegar proyectos en vivo en Vercel automáticamente.',
         control: vercelWrap,
+      }),
+      makeRow({
+        label: 'Magnific API (imagen/video, todo en uno)',
+        desc: 'Clave para generar y mejorar imágenes y video con Magnific.',
+        control: magnificWrap,
+      }),
+      makeRow({
+        label: 'GitFill API',
+        desc: 'Clave para GitFill (confirmame el servicio exacto si es otro).',
+        control: gitfillWrap,
       }),
       makeRow({
         label: 'Proveedor',
